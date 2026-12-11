@@ -1,6 +1,7 @@
 const { withUser, withTenant } = require('../../platform/database');
 const { badRequest, conflict, notFound } = require('../../platform/http/errors');
 const { publishSupportEvent } = require('../../platform/realtime/support-websocket');
+const { chunkPolicy, assertPolicyReadyForBot } = require('./policy');
 
 const FALLBACK = {
   source: 'FALLBACK', category: 'GENERAL', priority: 'NORMAL',
@@ -354,28 +355,6 @@ async function getBusinessPolicy(ctx) {
   });
 }
 
-function chunkPolicy(text) {
-  const normalized = String(text || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').trim();
-  if (!normalized || normalized.length > 5000) throw badRequest('Policy text must contain between 1 and 5,000 characters');
-  const chunks = [];
-  const target = 1200;
-  let start = 0;
-  while (start < normalized.length) {
-    let end = Math.min(start + target, normalized.length);
-    if (end < normalized.length) {
-      const boundary = normalized.lastIndexOf('\n', end);
-      if (boundary > start + 500) end = boundary;
-      else {
-        const space = normalized.lastIndexOf(' ', end);
-        if (space > start + 500) end = space;
-      }
-    }
-    chunks.push(normalized.slice(start, end).trim());
-    if (end >= normalized.length) break;
-    start = Math.max(end - 120, start + 1);
-  }
-  return { normalized, chunks };
-}
 
 async function storeBusinessPolicy(ctx, input) {
   const { normalized, chunks } = chunkPolicy(input.policy_text);
@@ -411,9 +390,15 @@ async function setBotEnabled(ctx, enabled) {
       'SELECT policy_source_type, policy_text FROM business_support_settings WHERE business_id = $1 FOR UPDATE',
       [ctx.businessId]
     )).rows[0];
-    if (enabled && (!existing || !existing.policy_text)) {
-      throw badRequest('Add your organization’s support policy as text or PDF before enabling the bot');
+
+    if (enabled) {
+      const indexed = await client.query(
+        'SELECT EXISTS (SELECT 1 FROM business_support_policy_chunks WHERE business_id = $1) AS has_chunks',
+        [ctx.businessId]
+      );
+      assertPolicyReadyForBot(existing, Boolean(indexed.rows[0]?.has_chunks));
     }
+
     const sql = [
       'INSERT INTO business_support_settings (business_id, bot_enabled, policy_source_type, updated_by)',
       'VALUES ($1, $2, $3, $4)',
