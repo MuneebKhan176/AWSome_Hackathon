@@ -23,7 +23,7 @@ test('pending PDF keys cannot cross organization boundaries', () => {
 test('pending PDF keys reject malformed paths and file extensions', () => {
   const businessId = randomUUID();
   assert.throws(() => assertPendingPolicyKey(businessId, '../support-policies/file.pdf'), /valid pending policy PDF/);
-  assert.throws(() => assertPendingPolicyKey(businessId, 'support-policies/pending/' + businessId + '/' + randomUUID() + '.txt'), /does not belong to this organization/);
+  assert.throws(() => assertPendingPolicyKey(businessId, 'support-policies/pending/' + businessId + '/' + randomUUID() + '.txt'), /valid pending policy PDF/);
 });
 
 test('policy PDF names are sanitized and bounded', () => {
