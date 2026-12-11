@@ -146,35 +146,120 @@ export default function OrganizationSupport({ token, businessId, business, role,
       return;
     }
     if (file.size < 1 || file.size > 10 * 1024 * 1024) {
-      onError('Policy PDF must be smaller than 10 MB.');
+      onError('Policy PDF must be 10 MB or smaller.');
       return;
     }
-    // A .pdf filename or browser MIME type alone does not prove these are PDF bytes.
-    const signature = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer());
-    if (signature !== '%PDF-') {
-      onError('This file does not contain a valid PDF signature. Export or save it as a real PDF, then try again.');
-      return;
-    }
-    setUploading(true);
+
     try {
-      const response = await fetch('/api/support/policy-pdf', {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer ' + token,
-          'X-Business-Id': businessId,
-          'Content-Type': 'application/pdf',
-          'X-Policy-Filename': file.name.slice(0, 180),
-        },
-        body: file,
-      });
+      const signature = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer());
+      if (signature !== '%PDF-') {
+        onError('This file does not contain a valid PDF signature. Export or save it as a real PDF, then try again.');
+        return;
+      }
+    } catch {
+      onError('The selected PDF could not be read by your browser. Please select it again.');
+      return;
+    }
+
+    setUploading(true);
+    const readJson = async (response, fallbackMessage) => {
       const text = await response.text();
       let data = {};
-      try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text || 'PDF upload failed' }; }
-      if (!response.ok) throw new Error(data.error || 'PDF upload failed (' + response.status + ')');
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text || fallbackMessage }; }
+      if (!response.ok) throw new Error(data.error || fallbackMessage + ' (' + response.status + ')');
+      return data;
+    };
+
+    try {
+      const authHeaders = {
+        Authorization: 'Bearer ' + token,
+        'X-Business-Id': businessId,
+      };
+      const intentResponse = await fetch('/api/support/policy-pdf/presign', {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_size: file.size,
+          file_name: (file.name || 'organization-policy.pdf').slice(0, 180),
+        }),
+      });
+      const intent = (await readJson(intentResponse, 'Could not prepare the PDF upload')).data;
+      if (!intent?.upload_url || !intent?.object_key) {
+        throw new Error('The server returned an incomplete PDF upload instruction. Please retry.');
+      }
+
+      let directUploaded = false;
+      try {
+        const putResponse = await fetch(intent.upload_url, {
+          method: 'PUT',
+          headers: intent.required_headers || {
+            'Content-Type': 'application/pdf',
+            'x-amz-server-side-encryption': 'AES256',
+          },
+          body: file,
+          signal: AbortSignal.timeout(90000),
+        });
+        if (!putResponse.ok) {
+          throw new Error('Direct S3 upload returned HTTP ' + putResponse.status);
+        }
+        directUploaded = true;
+      } catch {
+        // CORS/network failures use the authenticated same-origin proxy. It writes
+        // to the exact same staging key, so a PUT that succeeded but whose response
+        // was hidden by CORS does not create a second object.
+      }
+
+      if (directUploaded) {
+        try {
+          const completeResponse = await fetch('/api/support/policy-pdf/complete', {
+            method: 'POST',
+            headers: { ...authHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              object_key: intent.object_key,
+              file_name: (file.name || 'organization-policy.pdf').slice(0, 180),
+              file_size: file.size,
+            }),
+          });
+          await readJson(completeResponse, 'The uploaded PDF could not be verified and indexed');
+        } catch (completeError) {
+          // If finalization failed transiently, retry through the API proxy using
+          // the same key. The server verifies and processes the bytes before saving.
+          if (completeError.message.includes('invalid') || completeError.message.includes('extractable text')
+            || completeError.message.includes('5,000-character')) {
+            throw completeError;
+          }
+          const fallbackResponse = await fetch('/api/support/policy-pdf', {
+            method: 'POST',
+            headers: {
+              ...authHeaders,
+              'Content-Type': 'application/pdf',
+              'X-Policy-Filename': (file.name || 'organization-policy.pdf').slice(0, 180),
+              'X-Policy-Object-Key': intent.object_key,
+            },
+            body: file,
+            signal: AbortSignal.timeout(90000),
+          });
+          await readJson(fallbackResponse, 'The PDF upload fallback failed');
+        }
+      } else {
+        const fallbackResponse = await fetch('/api/support/policy-pdf', {
+          method: 'POST',
+          headers: {
+            ...authHeaders,
+            'Content-Type': 'application/pdf',
+            'X-Policy-Filename': (file.name || 'organization-policy.pdf').slice(0, 180),
+            'X-Policy-Object-Key': intent.object_key,
+          },
+          body: file,
+          signal: AbortSignal.timeout(90000),
+        });
+        await readJson(fallbackResponse, 'The PDF upload fallback failed');
+      }
+
       await loadSettings();
-      onNotice('PDF uploaded, readable text extracted and policy chunks indexed. Review the extracted text before enabling the bot.');
+      onNotice('PDF uploaded, verified, readable text extracted and policy chunks indexed. Review the extracted text before enabling the bot.');
     } catch (error) {
-      onError(error.message);
+      onError(error.message || 'The policy PDF upload failed. Please retry.');
     } finally {
       setUploading(false);
     }
