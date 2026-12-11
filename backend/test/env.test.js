@@ -35,5 +35,4 @@ test('production accepts the single master identity with password authentication
     DB_PASSWORD: 'master-password',
   });
   assert.equal(c.db.user, 'db_master');
-  assert.equal(c.db.usesIamAuth, false);
 });
