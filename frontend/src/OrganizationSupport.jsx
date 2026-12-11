@@ -115,13 +115,20 @@ export default function OrganizationSupport({ token, businessId, business, role,
       onError('Add the policy text before saving.');
       return;
     }
+    if (draftPolicy.length > 5000) {
+      onError('Policy text cannot exceed 5,000 characters.');
+      return;
+    }
     setBusy(true);
     try {
       const result = await request('support/settings', {
         method: 'PUT',
-        body: { bot_enabled: Boolean(settings.bot_enabled), policy_text: draftPolicy.trim() },
+        body: { bot_enabled: Boolean(settings.bot_enabled), policy_text: draftPolicy },
       });
-      setSettings((old) => ({ ...old, ...result.data, policy_text: draftPolicy.trim(), policy_source_type: 'TEXT' }));
+      // Reflect the value returned by PostgreSQL, rather than assuming the draft was saved unchanged.
+      const persistedPolicy = String(result.data?.policy_text ?? draftPolicy);
+      setDraftPolicy(persistedPolicy);
+      setSettings((old) => ({ ...old, ...result.data, policy_text: persistedPolicy, policy_source_type: 'TEXT' }));
       onNotice('Organization policy saved and indexed.');
     } catch (error) {
       onError(error.message);
@@ -242,8 +249,8 @@ export default function OrganizationSupport({ token, businessId, business, role,
             </div>
 
             <form onSubmit={saveTextPolicy} className="mt-5 space-y-3">
-              <label className="block"><span className="field-label">Policy text</span><textarea className="field min-h-64 resize-y" maxLength={100000} value={draftPolicy} onChange={(e) => setDraftPolicy(e.target.value)} placeholder={'Example: Returns are accepted within 7 days only when the item is unused and in its original packaging.\n\nAdd your actual delivery, refund, warranty, exchange and cancellation conditions. Leave out anything your organization has not decided.'} /></label>
-              <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-neutral-500">{draftPolicy.length.toLocaleString()} / 100,000 characters · saving text replaces the current PDF source</span><button className="btn" type="submit" disabled={busy || !draftPolicy.trim()}>{busy ? 'Saving…' : 'Save & index policy text'}</button></div>
+              <label className="block"><span className="field-label">Policy text</span><textarea className="field min-h-64 resize-y" maxLength={5000} value={draftPolicy} onChange={(e) => setDraftPolicy(e.target.value)} placeholder={'Example: Returns are accepted within 7 days only when the item is unused and in its original packaging.\n\nAdd your actual delivery, refund, warranty, exchange and cancellation conditions. Leave out anything your organization has not decided.'} /></label>
+              <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-neutral-500">{draftPolicy.length.toLocaleString()} / 5,000 characters · saving text replaces the current PDF source</span><button className="btn" type="submit" disabled={busy || !draftPolicy.trim()}>{busy ? 'Saving…' : 'Save & index policy text'}</button></div>
             </form>
 
             <div className="my-6 flex items-center gap-3"><div className="h-px flex-1 bg-neutral-800" /><span className="text-[10px] font-bold uppercase tracking-widest text-neutral-600">or upload a PDF</span><div className="h-px flex-1 bg-neutral-800" /></div>
