@@ -1,56 +1,35 @@
-# Database setup — standard Amazon RDS for PostgreSQL
+# Database setup
 
-This project connects to a **standard RDS PostgreSQL DB instance** (for example, `database-hackathon`), not an Aurora cluster endpoint. The RDS instance can still use IAM database authentication.
+Target: **standard Amazon RDS for PostgreSQL** (not the retired Aurora cluster endpoint).
 
-## 1. RDS instance requirements
+## RDS and network
+- PostgreSQL 17, region `ap-southeast-2`, port `5432`, database `postgres`.
+- Enable IAM DB authentication; keep Public access **No**.
+- Allow inbound TCP 5432 on the RDS security group from the EC2 security group only.
+- EC2 and RDS must share a VPC or have private routing.
 
-- Engine: PostgreSQL 17.x.
-- Region: `ap-southeast-2`.
-- Database: `postgres` (or update `DB_NAME`).
-- Port: `5432`.
-- IAM DB authentication: enabled.
-- Public access: **No**.
-- Storage encryption and automated backups: enabled.
-- RDS security group inbound: TCP 5432 with the **EC2 security group as source**, not a public CIDR.
-- EC2 and RDS must be in the same VPC (or have explicitly configured private routing).
+Set `DB_HOST` to the current RDS DB instance endpoint in `backend/.env`.
 
-Use the endpoint from RDS → Databases → your DB instance → Connectivity & security. The endpoint is not the old Aurora cluster endpoint. Do not put an endpoint, password, or account-specific secret in source control.
-
-## 2. TLS certificate
-
-From the repository root, download the AWS RDS CA bundle:
+## TLS
+From the repository root:
 
 ```bash
 curl -o Database/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
 ```
 
-Keep `DB_SSL=true`. The connection pool verifies the server certificate using this CA bundle.
+Keep `DB_SSL=true` and `DB_SSL_CA=Database/global-bundle.pem`. The bundle is ignored by Git.
 
-## 3. One-time schema migration
-
-The migration runner connects using the credentials in `backend/.env`. For the initial migration only, configure:
-
-```dotenv
-DB_HOST=YOUR_RDS_INSTANCE_ENDPOINT
-DB_PORT=5432
-DB_NAME=postgres
-DB_USER=postgres
-DB_PASSWORD=YOUR_RDS_MASTER_PASSWORD
-DB_SSL=true
-DB_SSL_CA=Database/global-bundle.pem
-```
-
-Then run from the repository root:
+## Initial migration
+For the one-time migration only, set `DB_USER=postgres` and `DB_PASSWORD` to the RDS master password in `backend/.env`. Then run:
 
 ```bash
 npm run db:migrate
 ```
 
-The numbered SQL files create the initial users table and email index, then create the `karobar_app` login and grant it the required table privileges and the AWS `rds_iam` role (when available). Keep the master password out of source control and do not use the master account for application traffic.
+This applies numbered SQL files and creates the `karobar_app` runtime role. Never run the API as the master user.
 
-## 4. Runtime IAM authentication
-
-After migration, change `backend/.env` to:
+## Runtime IAM authentication
+Restore these settings in `backend/.env`:
 
 ```dotenv
 AWS_REGION=ap-southeast-2
@@ -63,47 +42,17 @@ DB_SSL=true
 DB_SSL_CA=Database/global-bundle.pem
 ```
 
-Attach an EC2 instance profile to the application instance. Its IAM policy must allow `rds-db:connect` on the DB-user ARN for this **DB instance resource ID** and the PostgreSQL role `karobar_app`.
-
-The resource ARN format is:
+Attach an EC2 instance profile allowing `rds-db:connect` on this exact DB-user ARN:
 
 ```text
 arn:aws:rds-db:ap-southeast-2:ACCOUNT_ID:dbuser:DBI_RESOURCE_ID/karobar_app
 ```
 
-Find the DB instance resource ID in RDS → Databases → your DB instance → Configuration (it is different from the endpoint and DB identifier). Do not use the Aurora cluster resource ID. The IAM policy action is `rds-db:connect`, not `rds:Connect`.
+Get `DBI_RESOURCE_ID` from RDS → Databases → instance → Configuration. It is not the DB identifier or endpoint. Do not store AWS access keys in `.env`.
 
-Example least-privilege policy (replace both placeholders before attaching it):
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "ConnectAsKarobarApp",
-      "Effect": "Allow",
-      "Action": "rds-db:connect",
-      "Resource": "arn:aws:rds-db:ap-southeast-2:ACCOUNT_ID:dbuser:DBI_RESOURCE_ID/karobar_app"
-    }
-  ]
-}
-```
-
-The EC2 instance profile supplies AWS credentials automatically; do not store AWS access keys in `.env`. For local development, IAM authentication also requires local AWS credentials with the same permission and network reachability to the private RDS instance. Prefer running the database connectivity test from EC2.
-
-## 5. Test
-
-With the runtime `karobar_app` IAM settings active, run from the repository root on EC2:
-
-```bash
-npm run db:test
-```
-
-The command should print the PostgreSQL server version. A timeout usually indicates a VPC/security-group/routing issue; password authentication failures usually indicate a DB username/password or IAM token/permission issue; certificate errors usually indicate a missing or incorrect CA bundle.
-
-## 6. Migration conventions
-
-- Add schema changes as new, numbered, re-runnable `.sql` files.
-- Run migrations with the administrative master account, not `karobar_app`.
-- Keep the application role least-privileged; grant only the operations required by the API.
-- Never commit `.env`, AWS credentials, RDS passwords, or private keys.
+## Test and migration rules
+- On EC2, run `npm run db:test` with the runtime IAM settings.
+- Add schema changes as new, numbered, re-runnable SQL files.
+- Update `003_app_user.sql` grants whenever API queries need additional operations.
+- Keep the runtime role least-privileged.
+- Never commit `.env`, passwords, AWS keys, or private keys.
