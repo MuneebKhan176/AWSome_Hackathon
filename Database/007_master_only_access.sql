@@ -50,6 +50,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'karobar_app') THEN
+    EXECUTE 'REASSIGN OWNED BY karobar_app TO CURRENT_USER';
     EXECUTE 'DROP OWNED BY karobar_app';
     EXECUTE 'DROP ROLE karobar_app';
   END IF;
