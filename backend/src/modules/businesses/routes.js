@@ -6,12 +6,12 @@ const { writeAudit } = require('../../platform/audit');
 const { t, parseBody, parseQuery, requireUuidParam } = require('../../platform/http/validate');
 const { badRequest, conflict, notFound } = require('../../platform/http/errors');
 const { authenticated, tenant, requireRole } = require('../../platform/tenancy');
+const { WALLET_PROVIDERS } = require('../transactions/constants');
 const { bootstrapBusiness } = require('./bootstrap');
 
 const MAX_OWNED_BUSINESSES = 10;
 const MAX_PAYMENT_ACCOUNTS = 25;
 const BUSINESS_TYPES = ['RETAIL', 'WHOLESALE', 'RETAIL_WHOLESALE', 'SERVICES', 'OTHER'];
-const WALLET_PROVIDERS = ['JAZZCASH', 'EASYPAISA', 'NAYAPAY', 'SADAPAY', 'BANK_TRANSFER', 'RAAST', 'OTHER'];
 
 const PHONE_PATTERN = /^(?=(?:.*\d){5,})[+0-9 ()-]{5,32}$/;
 const ACCOUNT_NUM_PATTERN = /^[A-Za-z0-9 +()-]{4,64}$/;

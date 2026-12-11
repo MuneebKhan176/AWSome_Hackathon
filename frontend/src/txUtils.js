@@ -6,9 +6,8 @@ export const WALLET_PROVIDERS = [
   'EASYPAISA',
   'NAYAPAY',
   'SADAPAY',
-  'BANK_ACCOUNT',
-  'RAST_ID',
-  'POS_CARD',
+  'BANK_TRANSFER',
+  'RAAST',
   'OTHER',
 ];
 

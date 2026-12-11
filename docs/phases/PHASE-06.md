@@ -19,7 +19,7 @@ Builds private S3-compatible media storage, product thumbnails, store wallet/ban
   - `POST /api/files/upload`: binary upload proxy fallback verifying binary magic bytes (`JPEG`, `PNG`, `WebP`, `PDF`) before uploading to S3.
   - `GET /api/files/presign-view?key=...` & `POST /api/files/presign-views`: enforces tenant prefix (`assertTenantKey`) and role checks (Cashiers/Staff cannot view `receipts/`), returning short-lived presigned `GET` URLs.
 - **Store Wallets & Focal Persons (`backend/src/modules/businesses/`)**:
-  - Stored inside `business_settings.preferences` (`payment_accounts` up to 20 accounts across `JAZZCASH`, `EASYPAISA`, `NAYAPAY`, `SADAPAY`, `BANK_ACCOUNT`, `RAST_ID`, `POS_CARD`, `OTHER`; `payment_focal_user_ids` active business member user IDs).
+  - Stored inside `business_settings.preferences` (`payment_accounts` up to 25 accounts across `JAZZCASH`, `EASYPAISA`, `NAYAPAY`, `SADAPAY`, `BANK_TRANSFER`, `RAAST`, `OTHER`; `payment_focal_user_ids` active business member user IDs).
   - `GET/POST /api/business/payment-accounts`, `PATCH /api/business/payment-accounts/:accountId` (`OWNER` writes, duplicate `(provider, normalized account_number)` rejected with `409`).
   - `GET/PUT /api/business/payment-focals` (`OWNER` assigns active members; removing/suspending a member in `memberships.js` automatically strips them from `payment_focal_user_ids`).
   - `GET /api/business` returns `my_can_approve_payments` (`true` for `OWNER` or focal person).
