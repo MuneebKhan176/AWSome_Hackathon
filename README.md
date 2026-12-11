@@ -64,7 +64,7 @@ Full contract, roles and fields: [docs/phases/PHASE-02.md](docs/phases/PHASE-02.
 
 ## Docker deployment (EC2 + Amazon RDS)
 
-Three containers from root `docker-compose.yml`: Nginx (frontend + `/api` reverse proxy, port 80), `backend` (API) and `worker`, both from the same image. No database container; PostgreSQL stays on private RDS.
+Three services from root `docker-compose.yml`: `frontend` (Nginx reverse proxy, port 80), `backend` (API) and one-shot `db-migrate` (both backend services use the same image). No database container; PostgreSQL stays on private RDS.
 
 1. On EC2: clone, `cp backend/.env.example backend/.env`, set `JWT_SECRET`, `DB_HOST`, `DB_USER=karobar_app`, `DB_PASSWORD=`, `DB_SSL=true`, `DB_SSL_CA=Database/global-bundle.pem`, and download the CA bundle as above.
 2. The EC2 instance profile must allow `rds-db:connect` for the DB resource ID and `karobar_app`. With IMDSv2, set the metadata hop limit to 2 so containers can get role credentials.
