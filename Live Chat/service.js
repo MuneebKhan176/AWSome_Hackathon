@@ -96,8 +96,12 @@ async function listConversations(ctx) {
         SELECT body, media_kind, created_at FROM live_chat_messages
          WHERE conversation_id = c.id ORDER BY created_at DESC LIMIT 1
       ) lm ON true
-     WHERE (c.business_a_id = $1 AND c.owner_a_user_id = $2)
-        OR (c.business_b_id = $1 AND c.owner_b_user_id = $2)
+     WHERE ((c.business_a_id = $1 AND c.owner_a_user_id = $2)
+         OR (c.business_b_id = $1 AND c.owner_b_user_id = $2))
+       AND EXISTS (SELECT 1 FROM business_memberships ma WHERE ma.business_id = c.business_a_id AND ma.user_id = c.owner_a_user_id AND ma.role_code = 'OWNER' AND ma.status = 'ACTIVE')
+       AND EXISTS (SELECT 1 FROM business_memberships mb WHERE mb.business_id = c.business_b_id AND mb.user_id = c.owner_b_user_id AND mb.role_code = 'OWNER' AND mb.status = 'ACTIVE')
+       AND EXISTS (SELECT 1 FROM businesses ba2 WHERE ba2.id = c.business_a_id AND ba2.status = 'ACTIVE')
+       AND EXISTS (SELECT 1 FROM businesses bb2 WHERE bb2.id = c.business_b_id AND bb2.status = 'ACTIVE')
      ORDER BY COALESCE(lm.created_at, c.updated_at) DESC`,
     [ctx.businessId, ctx.userId]
   )).rows);
