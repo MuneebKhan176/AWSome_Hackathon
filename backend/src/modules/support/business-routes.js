@@ -33,7 +33,7 @@ router.get('/settings', async (req, res) => {
 router.put('/settings', requirePolicyManager, async (req, res) => {
   const parsed = parseBody({
     bot_enabled: t.bool({ required: true }),
-    policy_text: t.string(100000, { required: true, min: 1 }),
+    policy_text: t.string(5000, { required: true, min: 1 }),
   }, req.body);
   res.json({
     data: await svc.storeBusinessPolicy(req.ctx, {
@@ -65,7 +65,7 @@ router.post('/policy-pdf', requirePolicyManager,
     const result = await parsed.json();
     const extracted = String(result.text || '').trim();
     if (extracted.length < 20) throw badRequest('No readable policy text was found in this PDF. Upload a text-based PDF or paste the policy text.');
-    if (extracted.length > 100000) throw badRequest('Extracted policy exceeds 100,000 characters. Upload a shorter policy document.');
+    if (extracted.length > 5000) throw badRequest('Extracted policy exceeds the 5,000-character limit. Upload a shorter PDF or paste a shorter policy.');
 
     const config = req.app.locals.config.s3;
     const target = getS3(req.app);
