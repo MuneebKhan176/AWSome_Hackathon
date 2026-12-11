@@ -74,6 +74,11 @@ router.patch('/:id', requireRole('OWNER'), async (req, res) => {
     }
 
     const cols = Object.keys(v);
+    if (!cols.length) {
+      return (await c.query(
+        `${SELECT_MEMBER} WHERE m.business_id = $1 AND m.id = $2`, [req.ctx.businessId, id]
+      )).rows[0];
+    }
     const after = (await c.query(
       `UPDATE business_memberships SET ${cols.map((col, i) => `${col} = $${i + 3}`).join(', ')}
         WHERE business_id = $1 AND id = $2 RETURNING *`,

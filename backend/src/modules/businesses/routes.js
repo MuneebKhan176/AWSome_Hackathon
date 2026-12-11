@@ -90,6 +90,7 @@ async function patchSingleton(req, { table, keyColumn, fields, entityType }) {
     const before = (await c.query(`SELECT * FROM ${table} WHERE ${keyColumn} = $1 FOR UPDATE`, [req.ctx.businessId])).rows[0];
     if (!before) throw notFound();
     const cols = Object.keys(values);
+    if (!cols.length) return before;
     const after = (await c.query(
       `UPDATE ${table} SET ${cols.map((col, i) => `${col} = $${i + 2}`).join(', ')} WHERE ${keyColumn} = $1 RETURNING *`,
       [req.ctx.businessId, ...cols.map((k) => (k === 'preferences' ? JSON.stringify(values[k]) : values[k]))]
