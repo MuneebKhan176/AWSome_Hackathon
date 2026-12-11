@@ -1,11 +1,11 @@
 const router = require('express').Router();
-const express = require('express');
 const crypto = require('crypto');
-const { PutObjectCommand, S3Client } = require('@aws-sdk/client-s3');
+const { PutObjectCommand, DeleteObjectCommand, S3Client } = require('@aws-sdk/client-s3');
 const { t, parseBody, parseQuery, requireUuidParam } = require('../../platform/http/validate');
 const { requireRole } = require('../../platform/tenancy');
-const { badRequest } = require('../../platform/http/errors');
+const { badRequest, unsupportedMediaType, unprocessable, serviceUnavailable } = require('../../platform/http/errors');
 const svc = require('./service');
+const { MAX_POLICY_CHARS, isValidPdfBuffer } = require('./policy');
 
 function requirePolicyManager(req, res, next) {
   requireRole('OWNER', 'MANAGER')(req, res, next);
@@ -13,7 +13,7 @@ function requirePolicyManager(req, res, next) {
 
 function getS3(app) {
   const config = app.locals.config.s3;
-  if (!config?.bucket) throw badRequest('Private S3 storage is not configured for policy PDF uploads');
+  if (!config?.bucket) throw serviceUnavailable('Private S3 storage is not configured for policy PDF uploads');
   if (!app.locals._supportPolicyS3) {
     app.locals._supportPolicyS3 = new S3Client({
       region: config.region,
@@ -46,44 +46,93 @@ router.put('/settings', requirePolicyManager, async (req, res) => {
   });
 });
 
-router.post('/policy-pdf', requirePolicyManager,
-  express.raw({ type: 'application/pdf', limit: '10mb' }),
-  async (req, res) => {
-    if (!Buffer.isBuffer(req.body) || req.body.length < 8 || req.body.subarray(0, 5).toString() !== '%PDF-') {
+router.post('/policy-pdf', requirePolicyManager, async (req, res) => {
+    const contentType = String(req.get('content-type') || '')
+      .split(';', 1)[0].trim().toLowerCase();
+    if (!['application/pdf', 'application/octet-stream'].includes(contentType)) {
+      throw unsupportedMediaType('Send the PDF bytes with Content-Type: application/pdf');
+    }
+    if (!isValidPdfBuffer(req.body)) {
       throw badRequest('Upload a valid PDF policy document');
     }
-    const agent = req.app.locals.config.supportAgent || {};
-    if (!agent.url || !agent.internalToken) throw badRequest('The document reader service is not configured');
-    const encoded = req.body.toString('base64');
-    const parsed = await fetch(agent.url.replace(/\/+$/, '') + '/internal/parse-pdf', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + agent.internalToken },
-      body: JSON.stringify({ file_base64: encoded }),
-      signal: AbortSignal.timeout(25000),
-    });
-    if (!parsed.ok) throw badRequest('The policy PDF could not be read. Try a text-based PDF or paste the policy text.');
-    const result = await parsed.json();
-    const extracted = String(result.text || '').trim();
-    if (extracted.length < 20) throw badRequest('No readable policy text was found in this PDF. Upload a text-based PDF or paste the policy text.');
-    if (extracted.length > 5000) throw badRequest('Extracted policy exceeds the 5,000-character limit. Upload a shorter PDF or paste a shorter policy.');
 
-    const config = req.app.locals.config.s3;
+    const agent = req.app.locals.config.supportAgent || {};
+    if (!agent.url || !agent.internalToken) {
+      throw serviceUnavailable('The policy document reader is not configured');
+    }
+
+    let parsed;
+    try {
+      parsed = await fetch(agent.url.replace(/\\/+$/, '') + '/internal/parse-pdf', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + agent.internalToken,
+        },
+        body: JSON.stringify({ file_base64: req.body.toString('base64') }),
+        signal: AbortSignal.timeout(25000),
+      });
+    } catch {
+      throw serviceUnavailable('The policy document reader is temporarily unavailable. Please retry the upload.');
+    }
+
+    if (parsed.status === 422) {
+      throw unprocessable('The uploaded PDF is invalid or contains no extractable text');
+    }
+    if (!parsed.ok) {
+      throw serviceUnavailable('The policy document reader could not process this upload. Check the support-agent service and retry.');
+    }
+
+    let result;
+    try {
+      result = await parsed.json();
+    } catch {
+      throw serviceUnavailable('The policy document reader returned an invalid response');
+    }
+
+    const extracted = typeof result.text === 'string'
+      ? result.text.replace(/\\u0000/g, '').trim()
+      : '';
+    if (extracted.length < 20) {
+      throw unprocessable('No readable policy text was found in this PDF. Upload a text-based PDF or paste the policy text.');
+    }
+    if (extracted.length > MAX_POLICY_CHARS) {
+      throw unprocessable('Extracted policy exceeds the 5,000-character limit. Upload a shorter PDF or paste a shorter policy.');
+    }
+
     const target = getS3(req.app);
     const key = 'support-policies/' + req.ctx.businessId + '/' + crypto.randomUUID() + '.pdf';
-    await target.client.send(new PutObjectCommand({
-      Bucket: target.bucket, Key: key, Body: req.body,
-      ContentType: 'application/pdf', ServerSideEncryption: 'AES256',
-    }));
-    const saved = await svc.storeBusinessPolicy(req.ctx, {
-      bot_enabled: false,
-      policy_text: extracted,
-      source_type: 'PDF',
-      document_name: String(req.get('x-policy-filename') || 'organization-policy.pdf').replace(/[^\w .()-]/g, '').slice(0, 180),
-      document_key: key,
-    });
-    res.status(201).json({ data: saved });
-  }
-);
+    try {
+      await target.client.send(new PutObjectCommand({
+        Bucket: target.bucket,
+        Key: key,
+        Body: req.body,
+        ContentType: 'application/pdf',
+        ServerSideEncryption: 'AES256',
+      }));
+    } catch {
+      throw serviceUnavailable('The policy PDF could not be stored. Check private S3 access and retry.');
+    }
+
+    try {
+      const saved = await svc.storeBusinessPolicy(req.ctx, {
+        bot_enabled: false,
+        policy_text: extracted,
+        source_type: 'PDF',
+        document_name: String(req.get('x-policy-filename') || 'organization-policy.pdf')
+          .replace(/[^\\w .()-]/g, '').slice(0, 180),
+        document_key: key,
+      });
+      res.status(201).json({ data: saved });
+    } catch (error) {
+      // Do not leave a private PDF object behind when the database transaction fails.
+      await target.client.send(new DeleteObjectCommand({
+        Bucket: target.bucket,
+        Key: key,
+      })).catch(() => {});
+      throw error;
+    }
+  });
 
 router.patch('/bot', requirePolicyManager, async (req, res) => {
   const parsed = parseBody({ enabled: t.bool({ required: true }) }, req.body);
