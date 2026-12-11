@@ -1,17 +1,16 @@
 const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
-const { Signer } = require('@aws-sdk/rds-signer');
 
 const env = process.env;
 const host = env.DB_HOST;
 const port = Number(env.DB_PORT || 5432);
-const user = env.DB_USER || 'postgres';
+const user = env.DB_USER;
+const password = env.DB_PASSWORD;
 
-// IAM tokens last 15 minutes, so pg asks for a fresh one on every new connection
-const signer = env.DB_PASSWORD
-  ? null
-  : new Signer({ region: env.AWS_REGION, hostname: host, port, username: user });
+if (!host || !user || !password) {
+  throw new Error('DB_HOST, DB_USER and DB_PASSWORD are required; configure the RDS master credentials in backend/.env');
+}
 
 const ssl = env.DB_SSL === 'false' ? false : {
   rejectUnauthorized: true,
@@ -21,7 +20,7 @@ const ssl = env.DB_SSL === 'false' ? false : {
 const pool = new Pool({
   host, port, user, ssl,
   database: env.DB_NAME || 'postgres',
-  password: env.DB_PASSWORD || (() => signer.getAuthToken()),
+  password,
   max: Number(env.DB_POOL_MAX || 10),
   min: Number(env.DB_POOL_MIN || 0),
   connectionTimeoutMillis: Number(env.DB_CONNECTION_TIMEOUT_MS || 8000),
