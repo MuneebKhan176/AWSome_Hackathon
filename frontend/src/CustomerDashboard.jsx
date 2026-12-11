@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from './api';
+import CustomerSupportPanel from './CustomerSupportPanel';
 
 // Generate an idempotency key across browsers that do not implement createIdempotencyKey().
 const createIdempotencyKey = () => {
@@ -31,6 +32,7 @@ export default function CustomerDashboard({ token, signOut }) {
   const [stores, setStores] = useState([]);
   const [query, setQuery] = useState('');
   const [store, setStore] = useState(null);
+  const [supportEnabled, setSupportEnabled] = useState(false);
   const [products, setProducts] = useState([]);
   const [imageUrls, setImageUrls] = useState({});
   const [cart, setCart] = useState({});
@@ -68,11 +70,13 @@ export default function CustomerDashboard({ token, signOut }) {
   const openStore = async (item) => {
     setBusy(true); setError(''); setNotice('');
     try {
-      const [profile, catalog] = await Promise.all([
+      const [profile, catalog, support] = await Promise.all([
         api('marketplace/businesses/' + encodeURIComponent(item.slug), { token }),
         api('marketplace/businesses/' + encodeURIComponent(item.slug) + '/products', { token, query: { limit: 100 } }),
+        api('marketplace/businesses/' + encodeURIComponent(item.slug) + '/support', { token }).catch(() => ({ data: { enabled: false } })),
       ]);
       setStore(profile.data);
+      setSupportEnabled(Boolean(support.data?.enabled));
       setProducts(catalog.data || []);
       setCart({});
       setPaymentAccountId(profile.data?.payment_accounts?.[0]?.id || '');
@@ -224,6 +228,7 @@ export default function CustomerDashboard({ token, signOut }) {
           <div className="flex items-center gap-2">
             <button className={tab === 'discover' || tab === 'store' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => { setStore(null); setTab('discover'); }}>Discover stores</button>
             <button className={tab === 'orders' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => { setStore(null); setSelectedOrder(null); setTab('orders'); }}>My orders</button>
+            {supportEnabled && store && <button className={tab === 'support' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => setTab('support')}>Store support</button>
             <button className="btn-secondary px-3 py-2 text-sm" onClick={() => signOut('login')}>Sign out</button>
           </div>
         </div>
@@ -277,6 +282,7 @@ export default function CustomerDashboard({ token, signOut }) {
               <div className="grid items-start gap-6 lg:grid-cols-[1fr_360px]">
                 <section className="space-y-4">
                   <div className="flex items-center gap-3"><button className="text-sm text-saffron hover:underline" onClick={() => { setStore(null); setTab('discover'); }}>← All stores</button><div><h2 className="text-3xl font-extrabold">{store?.display_name}</h2><p className="text-xs text-neutral-500">{store?.public_profile?.public_city || 'Pakistan'} · {label(store?.business_type)}</p></div></div>
+                  {supportEnabled && <button type="button" className="btn-secondary w-full sm:w-auto" onClick={() => setTab('support')}>Ask this store’s support bot ↗</button>}
                   {store?.public_profile?.public_description && <p className="rounded-xl border border-neutral-800 bg-neutral-950 p-4 text-sm text-neutral-300">{store.public_profile.public_description}</p>}
                   {store?.public_profile?.public_website && <a className="text-sm text-saffron underline" href={store.public_profile.public_website} target="_blank" rel="noreferrer">Store website ↗</a>}
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -313,6 +319,8 @@ export default function CustomerDashboard({ token, signOut }) {
             )}
           </>
         )}
+
+        {tab === 'support' && store && supportEnabled && <CustomerSupportPanel store={store} token={token} orders={orders} onBack={() => setTab('store')} />}
 
         {tab === 'orders' && (
           <section className="space-y-5">

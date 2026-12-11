@@ -9,6 +9,7 @@ import BusinessProfilePage from './BusinessProfilePage';
 import { Seg } from './ui';
 import { WALLET_PROVIDERS, formatLabel, formatMoney } from './txUtils';
 import LiveChat from '../../Live Chat/frontend/LiveChat';
+import OrganizationSupport from './OrganizationSupport';
 
 const FINANCE_PAGES = ['expenses', 'transactions'];
 const CATALOG_PAGES = ['products', 'categories', 'units', 'stock-locations', 'suppliers'];
@@ -23,6 +24,7 @@ const NAV = [
       { id: 'expenses', label: 'Finance', icon: '₨', match: FINANCE_PAGES },
       { id: 'products', label: 'Catalog', icon: '▤', match: CATALOG_PAGES },
       { id: 'live-chat', label: 'Messages', icon: '✉' },
+      { id: 'customer-support', label: 'Customer Support', icon: '🎧' },
     ],
   },
 ];
@@ -660,6 +662,7 @@ export default function Dashboard({ token, signOut }) {
             {notice && <div className="mb-5 flex items-center justify-between rounded-xl border border-emerald-900/60 bg-emerald-950/20 p-3 text-sm text-emerald-300"><span>{notice}</span><button type="button" onClick={() => setNotice('')}>×</button></div>}
 
             {page === 'live-chat' && <LiveChat token={token} businessId={businessId} business={business} user={user} role={business?.my_role} onError={setError} onNotice={setNotice} />}
+            {page === 'customer-support' && <OrganizationSupport token={token} businessId={businessId} business={business} role={business?.my_role} request={request} onError={setError} onNotice={setNotice} />}
 
             {page === 'overview' && (
               <OverviewPage

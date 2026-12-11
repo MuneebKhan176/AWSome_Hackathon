@@ -95,6 +95,18 @@ router.get('/businesses/:slug', async (req, res) => {
   } });
 });
 
+router.get('/businesses/:slug/support', async (req, res) => {
+  const store = await requireStore(req);
+  const setting = await withUser(req.ctx.userId, async (client) => (await client.query(
+    'SELECT bot_enabled, policy_source_type FROM business_support_settings WHERE business_id = $1',
+    [store.id]
+  )).rows[0] || null);
+  res.json({ data: {
+    enabled: Boolean(setting?.bot_enabled),
+    source_type: setting?.bot_enabled ? setting.policy_source_type : null,
+  } });
+});
+
 router.get('/businesses/:slug/products', async (req, res) => {
   const store = await requireStore(req);
   const parsed = paging(req, { q: t.string(100, { nullable: true }) });

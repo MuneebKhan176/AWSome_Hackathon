@@ -4,6 +4,8 @@ const router = require('express').Router();
 const { tenant, requireRole } = require('../platform/tenancy');
 
 router.use('/marketplace', require('./marketplace/routes')); // customer-only buyer marketplace
+router.use('/customer-support', require('./support/customer-routes')); // customer-facing policy assistant
+router.use('/support', tenant, require('./support/business-routes')); // all active organization members
 router.use('/', require('./businesses/routes')); // /businesses, /business, /business/settings
 router.use('/business/branches', tenant, require('./businesses/branches'));
 router.use('/business/members', tenant, require('./businesses/memberships'));

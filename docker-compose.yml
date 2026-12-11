@@ -14,6 +14,55 @@ services:
     networks:
       - karobar-network
 
+  # Creates/rotates the isolated SELECT-only PostgreSQL identity for support-agent.
+  # This one-shot setup is NOT a dependency of the main backend.
+  db-support-user-init:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: karobar-backend:latest
+    env_file:
+      - ./backend/.env
+    command: ["node", "Database/create-support-reader.js"]
+    restart: "no"
+    volumes:
+      - ./Database/global-bundle.pem:/app/Database/global-bundle.pem:ro
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    networks:
+      - karobar-network
+
+  # Isolated customer support agent. The API does not depend on its health.
+  support-agent:
+    build:
+      context: .
+      dockerfile: support-agent/Dockerfile
+    image: karobar-support-agent:latest
+    container_name: karobar-support-agent
+    restart: unless-stopped
+    env_file:
+      - ./support-agent/.env
+    expose:
+      - "7100"
+    volumes:
+      - ./Database/global-bundle.pem:/app/Database/global-bundle.pem:ro
+    depends_on:
+      db-support-user-init:
+        condition: service_completed_successfully
+    networks:
+      - karobar-network
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:7100/health').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
   backend:
     build:
       context: .

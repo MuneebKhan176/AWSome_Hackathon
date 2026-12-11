@@ -13,7 +13,7 @@ function createApp(config) {
 
   app.use(requestContext);
   if (config.corsAllowedOrigins.length) app.use(cors(config.corsAllowedOrigins));
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '128kb' }));
 
   app.use('/api/health', healthRoutes);
   app.use('/api/auth', authRoutes); // existing auth system, unchanged

@@ -2,18 +2,19 @@
 
 Target: **standard Amazon RDS for PostgreSQL** (not an Aurora cluster endpoint).
 
-## One database identity
+## Database identities
 
-This project deliberately uses **only the RDS master database account**. The API, worker, and migration container all read the same `DB_USER` and `DB_PASSWORD` from `backend/.env`.
+The main API, worker and schema migrator use the RDS master account from `backend/.env`, as in the existing deployment. The isolated support-agent is the exception: it connects as a dedicated PostgreSQL login named `karobar_support_reader`.
 
-- `DB_USER`: exact master username shown in RDS → Databases → your DB instance → Configuration.
-- `DB_PASSWORD`: password belonging to that exact master username.
-- Do not create `karobar_app` or any other application login.
-- Do not configure IAM database authentication for this application.
+- `DB_USER` and `DB_PASSWORD`: the exact RDS master username/password used by the existing API and migrations.
+- `SUPPORT_DB_PASSWORD`: generate a separate random 32+ character password. The one-shot `db-support-user-init` container creates/rotates `karobar_support_reader` after migrations.
+- Copy `support-agent/.env.example` to `support-agent/.env`. Set its `SUPPORT_DB_PASSWORD` to the same value as `backend/.env`, and set `SUPPORT_AGENT_INTERNAL_TOKEN` to the same random token configured in the backend.
+- The support reader has no superuser, create-role, create-database, or bypass-RLS privileges. Its transactions default to read-only. It receives SELECT grants only for verified customer orders, global support FAQ/RAG, and organization policy chunks. RLS limits policy-chunk retrieval to the selected business id.
+- Do not create a general-purpose application login such as `karobar_app`, and do not configure IAM database authentication for this project.
 
-Copy `backend/.env.example` to `backend/.env` and fill in the master username/password and RDS endpoint. Never commit or share the real env file.
+Copy `backend/.env.example` to `backend/.env`, fill in the master credentials and RDS endpoint, then copy `support-agent/.env.example` to `support-agent/.env`. Never commit or share either real env file.
 
-## Schema layout (17 SQL tables total, ADR-003 plus B2B messaging)
+## Schema layout (24 CREATE TABLE statements across migrations, plus schema_migrations)
 
 - Migrations `001`–`007`: 13 Phase 02 core, tenant, catalogue, and party tables (plus `schema_migrations` tracking table).
 - Migration `008_business_transactions.sql`: 14th and final business SQL table `business_transactions` (combined `SALE` orders and `EXPENSE` records with JSONB line snapshots, inline `idempotency_key`, `public_tracking_token`, `email_status`, and S3 keys).
@@ -21,6 +22,8 @@ Copy `backend/.env.example` to `backend/.env` and fill in the master username/pa
 - Migration `010_phase6_s3_and_wallet_payments.sql`: adds `products.image_s3_key` and wallet payment proof/approval columns + check constraints on `business_transactions` (still 14 SQL tables total).
 - Migration `011_customer_marketplace.sql`: adds the `product_reviews` table (15 tables total); `012_customer_order_business_visibility.sql` adds customer order visibility without another table.
 - Migration `013_live_chat.sql`: adds `live_chat_conversations` and `live_chat_messages` (16 SQL tables total). The module lives in `Live Chat/`; media bytes remain in private S3 and only object keys/metadata are stored in PostgreSQL.
+- Migration `014_support_center.sql`: adds global support FAQs, the platform RAG corpus, customer support conversations/messages and creates the no-login reader role (22 SQL tables including the existing auth users table).
+- Migration `015_business_policy_bot.sql`: adds per-organization policy settings and tenant-scoped policy chunks (24 SQL tables including the existing auth users table). Original PDFs are in private S3; extracted text/chunks are in PostgreSQL. The support-agent role can read only selected-tenant chunks through RLS.
 - Do not add `order_items`, `expenses`, `payments`, `inventory_movements`, `outbox_events`, `file_assets`, or `idempotency_records` tables.
 
 ## RDS networking and TLS
@@ -53,13 +56,13 @@ docker compose logs --tail=100 db-migrate
 docker compose logs --tail=100 backend
 ```
 
-The `db-migrate` one-shot service uses the same `backend/.env` as the API. Compose waits for migrations to complete successfully before starting the API. Do not create a second bootstrap env file.
+The `db-migrate` one-shot service uses `backend/.env`. The `db-support-user-init` one-shot service runs after migrations and creates the restricted support-reader login. `support-agent` uses `support-agent/.env`; the main API does not depend on that container and continues running if it is unhealthy.
 
-The numbered migrations are tracked in `schema_migrations`. Migration 007 recreates tenant policies, and migration 008 creates `business_transactions` with RLS enabled. The old application-role creation and grants migrations have been removed from the active migration set. The application does not depend on any second database login. An unused legacy role that may remain in an existing RDS instance is not used by this application.
+The numbered migrations are tracked in `schema_migrations`. Migration 007 recreates tenant policies, and migration 008 creates `business_transactions` with RLS enabled. The main API still uses the existing RDS master identity. The support-agent alone uses `karobar_support_reader`; it never receives the master username/password and cannot write tickets or application data.
 
 ## Important security trade-off
 
-The RDS master account has broad privileges and can bypass row-level security. Since the API and worker use that account, PostgreSQL grants and RLS are **not** a security boundary against a compromised application process. Keep RDS private, restrict inbound access to EC2, protect `backend/.env`, and preserve all application-level membership checks and explicit `business_id` filters. Never expose database credentials to the frontend.
+The RDS master account has broad privileges and can bypass row-level security. Since the API and worker use that account, PostgreSQL grants and RLS are **not** a security boundary against a compromised main application process. The support-agent is separated from that risk by its own no-bypass, read-only database identity. Keep RDS private, restrict inbound access to EC2, protect `backend/.env`, and preserve all application-level membership checks and explicit `business_id` filters. Never expose database credentials to the frontend.
 
 ## Migration rules
 

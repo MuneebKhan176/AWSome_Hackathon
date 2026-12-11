@@ -136,6 +136,10 @@ function loadConfig(processRole, env = process.env) {
       maxUploadBytes: int('S3_MAX_UPLOAD_MB', 5, 1, 10) * 1024 * 1024,
       hasStaticCredentials: Boolean(awsAccessKeyId && awsSecretAccessKey),
     },
+    supportAgent: {
+      url: url('SUPPORT_AGENT_URL') || 'http://support-agent:7100',
+      internalToken: str('SUPPORT_AGENT_INTERNAL_TOKEN', ''),
+    },
   };
 
   if (processRole === 'api') {
