@@ -10,7 +10,7 @@ Plus infrastructure table `schema_migrations` (migration tracking, not a busines
 ## Migrations
 - `Database/004_tenant_core.sql` — core tables, `app_set_updated_at()`, `app_current_business_id()`, `app_current_user_id()`
 - `Database/005_catalog_parties.sql` — catalogue and party tables, composite tenant FKs, partial unique indexes
-- `Database/006_phase02_rls.sql` — RLS policies on tenant tables; no separate application-role grants
+- `Database/007_master_only_access.sql` — tenant RLS policies and cleanup of the obsolete database login
 - `Database/migrate.js` — now tracked (checksums, once per file, transaction per file, advisory lock)
 
 ## Code
@@ -20,7 +20,7 @@ Plus infrastructure table `schema_migrations` (migration tracking, not a busines
 - `backend/src/modules/businesses/{routes,bootstrap,branches,memberships}.js`
 - `backend/src/modules/catalog/{categories,units,products,stock-locations}.js`
 - `backend/src/modules/parties/{customers,suppliers}.js`
-- `backend/src/seeds/demo-business.js` — labelled SAMPLE data, runs under RLS as the runtime role
+- `backend/src/seeds/demo-business.js` — labelled SAMPLE data, runs with the configured database account
 - `backend/test/tenant-isolation.test.js`
 
 ## API (all JSON; tenant routes need `Authorization: Bearer` + `X-Business-Id`)
@@ -42,18 +42,18 @@ Lists accept `q`, `limit` (≤100), `offset`, `include_inactive=true`; products 
 Creating a business also creates settings, a primary `MAIN` branch, a default `MAIN-FLOOR` stock location, 8 default units and the OWNER membership in one transaction.
 
 ## Commands run
-- Fresh DB: `node Database/migrate.js` → 6 applied; second run → "up to date"
+- Fresh DB: `node Database/migrate.js` → migrations 001, 002, 004, 005 and 007 applied; second run → "up to date"
 - `RUN_DB_TESTS=1 node --env-file=.env.test --test test/tenant-isolation.test.js` using the configured master account → API-level cross-tenant header and ID access checks, composite-FK validation, input validation, price history, cashier permissions, last-owner guard and audit logging. Master credentials bypass normal least-privilege boundaries; do not treat RLS as a security boundary for this deployment.
 - Seed run twice → creates once, then reports existing
 
 ## Exit criteria
 - [x] Clean migration on an empty local database (PostgreSQL 16 in sandbox; target is 17)
 - [ ] Clean migration on the RDS staging database — run the documented one-off migration
-- [x] Tenant A cannot read/write tenant B through API and RLS tests
+- [x] Tenant A cannot read/write tenant B through API-level authorization and tenant-scoped query tests
 - [ ] RDS shows automated backup retention > 0 (≥ 7 days) and Public access = No — console check
 
 ## AWS console (owner)
-VPC with public + private subnets in two AZs; RDS SG allowing TCP 5432 only from the EC2 SG; DB subnet group (private); RDS PostgreSQL with KMS encryption, Public access **No**, automated backups 7 days; Secrets Manager runtime + migrator secrets (consumed from Phase 10). The existing RDS instance satisfies most of this; verify encryption and backup retention.
+VPC with public + private subnets in two AZs; RDS SG allowing TCP 5432 only from the EC2 SG; DB subnet group (private); RDS PostgreSQL with KMS encryption, Public access **No**, automated backups 7 days; private EC2 environment file containing the RDS master credentials. The existing RDS instance satisfies most of this; verify encryption and backup retention.
 
 ## Decisions / risks
 - See ADR-002 (stack, migrations, auth mapping, header tenancy).
