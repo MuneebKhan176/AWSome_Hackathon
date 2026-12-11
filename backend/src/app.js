@@ -13,12 +13,6 @@ function createApp(config) {
 
   app.use(requestContext);
   if (config.corsAllowedOrigins.length) app.use(cors(config.corsAllowedOrigins));
-  // This endpoint accepts a raw PDF stream, not JSON or multipart form data.
-  // Register it before express.json so the original bytes are preserved.
-  app.use('/api/support/policy-pdf', express.raw({
-    type: ['application/pdf', 'application/octet-stream'],
-    limit: '10mb',
-  }));
   app.use(express.json({ limit: '128kb' }));
 
   app.use('/api/health', healthRoutes);
