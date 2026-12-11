@@ -1,6 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from './api';
 
+// Generate an idempotency key across browsers that do not implement createIdempotencyKey().
+const createIdempotencyKey = () => {
+  const cryptoApi = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
+
+  if (typeof cryptoApi?.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    cryptoApi.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Last-resort compatibility fallback for older/non-secure browser contexts.
+  return 'order-' + Date.now().toString(36) + '-' +
+    Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+};
+
 const money = (value, currency = 'PKR') => {
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(value || 0)); }
   catch { return currency + ' ' + String(value ?? 0); }
