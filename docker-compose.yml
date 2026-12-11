@@ -1,13 +1,14 @@
 services:
-  # Runs the numbered SQL migrations as the RDS administrator before the API starts.
-  # Credentials are supplied only to this one-shot container via backend/.env.bootstrap.
+  # One-shot schema migration. Uses the RDS MASTER credentials only here.
+  # The migration creates/grants karobar_app (003 + 006); the API never receives
+  # the master password.
   db-migrate:
     build:
       context: .
       dockerfile: backend/Dockerfile
     image: karobar-backend:latest
     env_file:
-      - ./backend/.env
+      - ./backend/.env.bootstrap
     command: ["node", "Database/migrate.js"]
     restart: "no"
     volumes:
@@ -30,7 +31,6 @@ services:
     expose:
       - "5000"
     volumes:
-      # The RDS CA bundle stays on the EC2 host and is mounted read-only.
       - ./Database/global-bundle.pem:/app/Database/global-bundle.pem:ro
     depends_on:
       db-migrate:
@@ -42,7 +42,7 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:5000/api').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"
+        - "fetch('http://127.0.0.1:5000/api/health').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"
       interval: 30s
       timeout: 5s
       retries: 3
