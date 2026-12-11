@@ -16,7 +16,10 @@ function assertPendingPolicyKey(businessId, rawKey) {
     throw badRequest('A valid pending policy PDF object key is required');
   }
   const match = PENDING_POLICY_KEY.exec(rawKey);
-  if (!match || match[1].toLowerCase() !== String(businessId).toLowerCase()) {
+  if (!match) {
+    throw badRequest('A valid pending policy PDF object key is required');
+  }
+  if (match[1].toLowerCase() !== String(businessId).toLowerCase()) {
     throw badRequest('The policy PDF upload key does not belong to this organization');
   }
   return {
