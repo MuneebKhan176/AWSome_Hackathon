@@ -2,6 +2,7 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 const pdfParse = require('pdf-parse');
+const { downloadAndParsePdf } = require('./pdf');
 const { Pool } = require('pg');
 const { retrieveGlobalKnowledge, retrieveOrganizationPolicy, matchFaq } = require('./knowledge');
 const {
@@ -176,7 +177,7 @@ const server = http.createServer(async (req, res) => {
     }
     return;
   }
-  if (req.method !== 'POST' || !['/internal/evaluate', '/internal/parse-pdf'].includes(req.url)) {
+  if (req.method !== 'POST' || !['/internal/evaluate', '/internal/parse-pdf', '/internal/parse-pdf-url'].includes(req.url)) {
     res.writeHead(404); res.end(JSON.stringify({ error: 'Not found' })); return;
   }
   const supplied = req.headers.authorization?.replace(/^Bearer\s+/i, '');
@@ -198,17 +199,26 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200); res.end(JSON.stringify({ text: text.slice(0, 100001), pages: parsed.numpages || 0 }));
       return;
     }
+    if (req.url === '/internal/parse-pdf-url') {
+      const parsed = await downloadAndParsePdf(input.file_url);
+      res.writeHead(200);
+      res.end(JSON.stringify(parsed));
+      return;
+    }
     const result = await evaluate(input);
     res.writeHead(200); res.end(JSON.stringify({ data: result }));
   } catch (error) {
     console.error('Support agent request failed:', error.message);
-    if (req.url === '/internal/parse-pdf') {
-      const tooLarge = /Request too large/.test(error.message);
-      res.writeHead(tooLarge ? 413 : 422);
+    if (req.url === '/internal/parse-pdf' || req.url === '/internal/parse-pdf-url') {
+      const tooLarge = error.statusCode === 413 || /Request too large/.test(error.message);
+      const status = tooLarge ? 413 : (error.statusCode || 422);
+      res.writeHead(status);
       res.end(JSON.stringify({
         error: tooLarge
-          ? 'PDF upload is too large'
-          : 'The PDF is invalid or does not contain extractable text',
+          ? 'PDF upload is larger than 10 MB'
+          : (status === 503
+            ? 'The private PDF is temporarily unavailable. Retry processing.'
+            : 'The PDF is invalid or does not contain extractable text'),
       }));
       return;
     }
