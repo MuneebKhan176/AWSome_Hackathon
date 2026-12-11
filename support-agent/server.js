@@ -202,6 +202,16 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200); res.end(JSON.stringify({ data: result }));
   } catch (error) {
     console.error('Support agent request failed:', error.message);
+    if (req.url === '/internal/parse-pdf') {
+      const tooLarge = /Request too large/.test(error.message);
+      res.writeHead(tooLarge ? 413 : 422);
+      res.end(JSON.stringify({
+        error: tooLarge
+          ? 'PDF upload is too large'
+          : 'The PDF is invalid or does not contain extractable text',
+      }));
+      return;
+    }
     res.writeHead(503); res.end(JSON.stringify({ error: 'Support assistant is temporarily unavailable' }));
   }
 });
