@@ -1,0 +1,14 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-abandoned-karobar-policy-pdf-uploads",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "support-policies/pending/"
+      },
+      "Expiration": {
+        "Days": 1
+      }
+    }
+  ]
+}
