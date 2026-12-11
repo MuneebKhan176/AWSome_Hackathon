@@ -1,7 +1,7 @@
 const AUTH_PATHS = new Set(['signup', 'login', 'me']);
 
 export async function api(path, { method, body, token, businessId, query } = {}) {
-  const cleanPath = path.replace(/^\\/+/, '');
+  const cleanPath = path.replace(/^\/+/, '');
   const base = AUTH_PATHS.has(cleanPath) ? '/api/auth/' : '/api/';
   const params = query ? new URLSearchParams(Object.entries(query).filter(([,v]) => v !== undefined && v !== null && v !== '').map(([k,v]) => [k,String(v)])) : null;
   const url = base + cleanPath + (params?.size ? `?${params}` : '');
