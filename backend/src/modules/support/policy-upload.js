@@ -30,6 +30,8 @@ function assertPendingPolicyKey(businessId, rawKey) {
 function sanitizePolicyFilename(value) {
   const clean = String(value || 'organization-policy.pdf')
     .replace(/[^\\w .()-]/g, '')
+    .replace(/\\.{2,}/g, '.')
+    .replace(/^[. ]+|[. ]+$/g, '')
     .trim()
     .slice(0, 180);
   return clean || 'organization-policy.pdf';
