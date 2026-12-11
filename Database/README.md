@@ -13,13 +13,13 @@ This project deliberately uses **only the RDS master database account**. The API
 
 Copy `backend/.env.example` to `backend/.env` and fill in the master username/password and RDS endpoint. Never commit or share the real env file.
 
-## Schema layout (16 SQL tables total, ADR-003 plus B2B messaging)
+## Schema layout (17 SQL tables total, ADR-003 plus B2B messaging)
 
 - Migrations `001`–`007`: 13 Phase 02 core, tenant, catalogue, and party tables (plus `schema_migrations` tracking table).
 - Migration `008_business_transactions.sql`: 14th and final business SQL table `business_transactions` (combined `SALE` orders and `EXPENSE` records with JSONB line snapshots, inline `idempotency_key`, `public_tracking_token`, `email_status`, and S3 keys).
 - Migration `009_products_current_stock.sql`: adds only `products.current_stock` (no extra tables; 14 SQL tables total).
 - Migration `010_phase6_s3_and_wallet_payments.sql`: adds `products.image_s3_key` and wallet payment proof/approval columns + check constraints on `business_transactions` (still 14 SQL tables total).
-- Migration `011_customer_marketplace.sql` and `012_customer_order_business_visibility.sql`: customer marketplace and visibility changes (no additional core tables beyond those already counted).
+- Migration `011_customer_marketplace.sql`: adds the `product_reviews` table (15 tables total); `012_customer_order_business_visibility.sql` adds customer order visibility without another table.
 - Migration `013_live_chat.sql`: adds `live_chat_conversations` and `live_chat_messages` (16 SQL tables total). The module lives in `Live Chat/`; media bytes remain in private S3 and only object keys/metadata are stored in PostgreSQL.
 - Do not add `order_items`, `expenses`, `payments`, `inventory_movements`, `outbox_events`, `file_assets`, or `idempotency_records` tables.
 
