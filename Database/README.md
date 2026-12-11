@@ -13,7 +13,7 @@ This project deliberately uses **only the RDS master database account**. The API
 
 Copy `backend/.env.example` to `backend/.env` and fill in the master username/password and RDS endpoint. Never commit or share the real env file.
 
-## Schema layout (14 SQL tables total, ADR-003)
+## Schema layout (16 SQL tables total, ADR-003 plus B2B messaging)
 
 - Migrations `001`–`007`: 13 Phase 02 core, tenant, catalogue, and party tables (plus `schema_migrations` tracking table).
 - Migration `008_business_transactions.sql`: 14th and final business SQL table `business_transactions` (combined `SALE` orders and `EXPENSE` records with JSONB line snapshots, inline `idempotency_key`, `public_tracking_token`, `email_status`, and S3 keys).
