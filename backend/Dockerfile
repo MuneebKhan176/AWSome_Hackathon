@@ -2,14 +2,15 @@ FROM node:22-bookworm-slim
 
 WORKDIR /app
 
-# Install only production dependencies for the backend and shared database workspace.
+# Install the locked dependencies for the backend and database migration workspace.
+# The frontend is built by its own image and is not needed in this container.
 COPY package.json package-lock.json ./
 COPY backend/package.json ./backend/package.json
 COPY frontend/package.json ./frontend/package.json
 COPY Database/package.json ./Database/package.json
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --workspace=backend --workspace=database --include-workspace-root=false
 
-# Copy runtime source. Environment files and RDS certificates are excluded by .dockerignore.
+# Runtime source only. Secrets and the RDS CA bundle are supplied at runtime.
 COPY backend ./backend
 COPY Database ./Database
 
