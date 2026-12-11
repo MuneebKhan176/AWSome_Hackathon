@@ -3,5 +3,20 @@
   --font-sans: "Bricolage Grotesque", system-ui, sans-serif;
   --color-saffron: #ff9900;
 }
-body { @apply bg-black text-white font-sans antialiased; }
-.btn { @apply inline-block rounded-md bg-saffron px-5 py-3 font-semibold text-black hover:brightness-110 disabled:opacity-50 cursor-pointer; }
+:root { color-scheme: dark; font-family: var(--font-sans); background: #080808; }
+* { box-sizing: border-box; }
+body { @apply m-0 bg-black text-white font-sans antialiased; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+.btn { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-saffron px-4 py-2.5 font-bold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50; }
+.btn-secondary { @apply inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2.5 font-semibold text-white transition hover:border-neutral-500 hover:bg-neutral-800 disabled:opacity-50; }
+.field { @apply w-full rounded-xl border border-neutral-800 bg-neutral-950 px-3.5 py-3 text-sm text-white outline-none transition placeholder:text-neutral-600 focus:border-saffron; }
+.field-label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-neutral-400; }
+.panel { @apply rounded-2xl border border-neutral-800 bg-[#101010]; }
+.nav-item { @apply flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-neutral-400 transition hover:bg-neutral-900 hover:text-white; }
+.nav-item.active { @apply bg-[#251a0b] text-saffron; }
+.table-wrap { @apply overflow-x-auto; }
+.data-table { @apply w-full min-w-[650px] text-left text-sm; }
+.data-table th { @apply border-b border-neutral-800 px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-neutral-500; }
+.data-table td { @apply border-b border-neutral-900 px-4 py-3.5 text-neutral-300; }
+.data-table tr:last-child td { @apply border-b-0; }
