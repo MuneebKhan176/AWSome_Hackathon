@@ -12,7 +12,7 @@ test('pending PDF keys are generated inside the selected organization prefix', (
   const key = buildPendingPolicyKey(businessId);
   const result = assertPendingPolicyKey(businessId, key);
   assert.equal(result.key, key);
-  assert.equal(result.finalKey, key.replace('support-policies/pending/', 'support-policies/').replace('/' + businessId + '/', '/' + businessId + '/'));
+  assert.equal(result.finalKey, key.replace('support-policies/pending/', 'support-policies/'));
 });
 
 test('pending PDF keys cannot cross organization boundaries', () => {
