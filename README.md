@@ -66,13 +66,14 @@ Full contract, roles and fields: [docs/phases/PHASE-02.md](docs/phases/PHASE-02.
 
 Three services from root `docker-compose.yml`: `frontend` (Nginx reverse proxy, port 80), `backend` (API) and one-shot `db-migrate` (both backend services use the same image). No database container; PostgreSQL stays on private RDS.
 
-1. On EC2: clone, `cp backend/.env.example backend/.env`, set `JWT_SECRET`, `DB_HOST`, `DB_USER=karobar_app`, `DB_PASSWORD=`, `DB_SSL=true`, `DB_SSL_CA=Database/global-bundle.pem`, and download the CA bundle as above.
-2. The EC2 instance profile must allow `rds-db:connect` for the DB resource ID and `karobar_app`. With IMDSv2, set the metadata hop limit to 2 so containers can get role credentials.
-3. `docker compose up -d --build`, then `docker compose ps` and `docker compose logs -f backend worker`.
-4. Migrate with the one-off command in Setup step 6, then `docker compose up -d --force-recreate backend worker` and `docker compose exec backend node Database/test-connection.js`.
-5. Later changes: `git pull`, run the migration if `Database/` changed, then `docker compose up -d --build`.
+1. On EC2: clone, `cp backend/.env.example backend/.env`, set `JWT_SECRET`, `DB_HOST`, `DB_USER` to the exact RDS master username, `DB_PASSWORD` to that master's password, `DB_SSL=true`, `DB_SSL_CA=Database/global-bundle.pem`, and download the CA bundle as above.
+2. **There is only one PostgreSQL login identity in this application: the RDS master account.** API, worker and migrations use it. Do not create an application database user, configure IAM DB authentication, or use a second username.
+3. Before applying this change to an existing deployment, stop the old API so it releases any legacy database sessions: `docker compose stop backend`.
+4. `docker compose up -d --build`, then `docker compose ps -a` and `docker compose logs -f backend db-migrate`.
+5. The `db-migrate` service runs before the API. It applies pending migrations, including cleanup of the obsolete legacy application login on databases where it exists.
+6. Later changes: `git pull`, then `docker compose up -d --build`.
 
-Never open ports 5000 or 5432 publicly. Never place AWS access keys, the RDS master password or private keys (`*.pem`) in the runtime env file, the repo, or shared archives.
+Never open ports 5000 or 5432 publicly. The RDS master password is required in the private `backend/.env` because every process uses the master account. Never commit or share `.env`, AWS access keys or private keys (`*.pem`). **Security warning:** this grants the API and worker broad database privileges; use a restricted network, keep the secret private, and preserve tenant authorization and explicit tenant filters in application code.
 
 ## Project docs
 
