@@ -13,6 +13,8 @@ RUN npm ci --omit=dev --workspace=backend --workspace=database --include-workspa
 # Runtime source only. Secrets and the RDS CA bundle are supplied at runtime.
 COPY backend ./backend
 COPY Database ./Database
+# The isolated B2B messaging module is loaded by the API at runtime.
+COPY ["Live Chat", "./Live Chat"]
 
 ENV NODE_ENV=production
 ENV PORT=5000

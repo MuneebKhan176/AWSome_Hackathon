@@ -183,7 +183,6 @@ async function createMediaUpload(app, ctx, conversationId, { fileName, contentTy
   const key = `live-chat/${conversationId}/${randomUUID()}.${spec.ext}`;
   const url = await getSignedUrl(client, new PutObjectCommand({
     Bucket: bucket, Key: key, ContentType: contentType,
-    Metadata: { 'conversation-id': conversationId },
   }), { expiresIn: 300 });
   return { object_key: key, upload_url: url, expires_in_seconds: 300, media_kind: spec.kind, media_type: contentType, media_name: String(fileName || 'attachment').slice(0, 180), media_size: fileSize };
 }
@@ -199,10 +198,12 @@ async function sendMessage(app, ctx, conversationId, input) {
       const prefix = `live-chat/${conversationId}/`;
       const match = /^live-chat\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm|mov)$/i.exec(key);
       if (!key.startsWith(prefix) || !match) throw badRequest('Invalid attachment key');
+      const size = Number(input.media_size);
+      if (!Number.isInteger(size) || size < 1 || size > MAX_MEDIA_BYTES) throw badRequest('Attachment size must be between 1 byte and 25 MB');
       const ext = match[1].toLowerCase();
       const mime = Object.entries(MEDIA).find(([, v]) => v.ext === ext);
       if (!mime) throw badRequest('Unsupported attachment');
-      media = [key, String(input.media_name || 'attachment').slice(0, 180), mime[0], mime[1].kind, Number(input.media_size) || 0];
+      media = [key, String(input.media_name || 'attachment').slice(0, 180), mime[0], mime[1].kind, size];
     }
     const result = await client.query(
       `INSERT INTO live_chat_messages
