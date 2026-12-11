@@ -1,5 +1,6 @@
 const { withTenant } = require('../../platform/database');
 const { badRequest, forbidden } = require('../../platform/http/errors');
+const { DIGITAL_WALLET_METHODS } = require('../transactions/constants');
 const {
   MONEY_SCALE,
   parseFixed,
@@ -478,9 +479,347 @@ async function getEarningsDashboard(ctx, query) {
   });
 }
 
+function percentShareMoney(partStr, totalStr) {
+  const total = parseFixed(totalStr, MONEY_SCALE);
+  if (total <= 0n) return '0.00';
+  const part = parseFixed(partStr, MONEY_SCALE);
+  const scaled = (part * 10000n + total / 2n) / total;
+  return `${scaled / 100n}.${(scaled % 100n).toString().padStart(2, '0')}`;
+}
+
+async function getWalletsDashboard(ctx, query) {
+  const { tz, from, to, days, prevFrom, prevTo } = resolveDateRange(ctx, query);
+
+  return withTenant(ctx, async (c) => {
+    const prefsRow = (await c.query(
+      'SELECT preferences FROM business_settings WHERE business_id = $1',
+      [ctx.businessId]
+    )).rows[0];
+    const prefs = prefsRow?.preferences || {};
+    const focalIds = Array.isArray(prefs.payment_focal_user_ids) ? prefs.payment_focal_user_ids : [];
+    const canApprovePayments = ctx.role === 'OWNER' || focalIds.includes(ctx.userId);
+    if (!['OWNER', 'MANAGER'].includes(ctx.role) && !canApprovePayments) {
+      throw forbidden('Only owners, managers, or designated payment focal persons can view wallet analytics');
+    }
+
+    const branchId = await resolveDashboardBranch(c, ctx, query.branch_id);
+    const configuredAccounts = Array.isArray(prefs.payment_accounts) ? prefs.payment_accounts : [];
+
+    // Summary query: $1 business_id, $2 tz, $3 from, $4 to, $5 prevFrom, $6 prevTo, $7 wallet methods
+    const sumParams = [ctx.businessId, tz, from, to, prevFrom, prevTo, DIGITAL_WALLET_METHODS];
+    const extraFilters = [];
+    if (branchId) {
+      sumParams.push(branchId);
+      extraFilters.push(`AND t.branch_id = $${sumParams.length}`);
+    }
+    if (query.provider) {
+      sumParams.push(query.provider);
+      extraFilters.push(`AND t.payment_account_provider = $${sumParams.length}`);
+    }
+    if (query.payment_account_id) {
+      sumParams.push(query.payment_account_id);
+      extraFilters.push(`AND t.payment_account_id = $${sumParams.length}`);
+    }
+    const extraSql = extraFilters.join(' ');
+
+    const summary = (await c.query(
+      `SELECT
+         COALESCE(SUM(t.amount) FILTER (
+           WHERE t.payment_method = ANY($7::text[])
+             AND t.transaction_status = 'COMPLETED'
+             AND t.payment_approval_status = 'APPROVED'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+             ${extraSql}
+         ), 0)::numeric(19,4)::text AS curr_wallet_received,
+         COALESCE(SUM(t.amount) FILTER (
+           WHERE t.payment_method = ANY($7::text[])
+             AND t.transaction_status = 'COMPLETED'
+             AND t.payment_approval_status = 'APPROVED'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $6::date
+             ${extraSql}
+         ), 0)::numeric(19,4)::text AS prev_wallet_received,
+         COUNT(*) FILTER (
+           WHERE t.payment_method = ANY($7::text[])
+             AND t.transaction_status = 'COMPLETED'
+             AND t.payment_approval_status = 'APPROVED'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+             ${extraSql}
+         )::int AS curr_verified_wallet_orders,
+         COUNT(*) FILTER (
+           WHERE t.payment_method = ANY($7::text[])
+             AND t.transaction_status = 'COMPLETED'
+             AND t.payment_approval_status = 'APPROVED'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $6::date
+             ${extraSql}
+         )::int AS prev_verified_wallet_orders,
+         COALESCE(SUM(t.amount) FILTER (
+           WHERE NOT (t.payment_method = ANY($7::text[]))
+             AND t.transaction_status = 'COMPLETED'
+             AND t.payment_status = 'PAID'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+             ${branchId ? 'AND t.branch_id = $8' : ''}
+         ), 0)::numeric(19,4)::text AS curr_other_received,
+         COALESCE(SUM(t.amount) FILTER (
+           WHERE NOT (t.payment_method = ANY($7::text[]))
+             AND t.transaction_status = 'COMPLETED'
+             AND t.payment_status = 'PAID'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $6::date
+             ${branchId ? 'AND t.branch_id = $8' : ''}
+         ), 0)::numeric(19,4)::text AS prev_other_received,
+         COALESCE(SUM(t.amount) FILTER (
+           WHERE t.transaction_status = 'PENDING'
+             AND t.payment_approval_status = 'PENDING_APPROVAL'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+             ${extraSql}
+         ), 0)::numeric(19,4)::text AS curr_pending_amount,
+         COUNT(*) FILTER (
+           WHERE t.transaction_status = 'PENDING'
+             AND t.payment_approval_status = 'PENDING_APPROVAL'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+             ${extraSql}
+         )::int AS curr_pending_count,
+         COALESCE(SUM(t.amount) FILTER (
+           WHERE t.transaction_status = 'PENDING'
+             AND t.payment_approval_status = 'REJECTED'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+             ${extraSql}
+         ), 0)::numeric(19,4)::text AS curr_rejected_amount,
+         COUNT(*) FILTER (
+           WHERE t.transaction_status = 'PENDING'
+             AND t.payment_approval_status = 'REJECTED'
+             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+             ${extraSql}
+         )::int AS curr_rejected_count
+       FROM business_transactions t
+      WHERE t.business_id = $1
+        AND t.type = 'SALE'
+        AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $4::date`,
+      sumParams
+    )).rows[0];
+
+    // Grouped by wallet account: $1 business_id, $2 tz, $3 from, $4 to, $5 wallet methods
+    const grpParams = [ctx.businessId, tz, from, to, DIGITAL_WALLET_METHODS];
+    const grpFilters = [];
+    if (branchId) {
+      grpParams.push(branchId);
+      grpFilters.push(`AND t.branch_id = $${grpParams.length}`);
+    }
+    if (query.provider) {
+      grpParams.push(query.provider);
+      grpFilters.push(`AND t.payment_account_provider = $${grpParams.length}`);
+    }
+    if (query.payment_account_id) {
+      grpParams.push(query.payment_account_id);
+      grpFilters.push(`AND t.payment_account_id = $${grpParams.length}`);
+    }
+    const grpSql = grpFilters.join(' ');
+
+    const byWalletRows = (await c.query(
+      `SELECT t.payment_account_id,
+              MAX(t.payment_account_label) AS payment_account_label,
+              MAX(t.payment_account_provider) AS payment_account_provider,
+              COALESCE(SUM(t.amount) FILTER (
+                WHERE t.transaction_status = 'COMPLETED' AND t.payment_approval_status = 'APPROVED'
+              ), 0)::numeric(19,4)::text AS received_amount,
+              COUNT(*) FILTER (
+                WHERE t.transaction_status = 'COMPLETED' AND t.payment_approval_status = 'APPROVED'
+              )::int AS received_count,
+              COALESCE(SUM(t.amount) FILTER (
+                WHERE t.transaction_status = 'PENDING' AND t.payment_approval_status = 'PENDING_APPROVAL'
+              ), 0)::numeric(19,4)::text AS pending_amount,
+              COUNT(*) FILTER (
+                WHERE t.transaction_status = 'PENDING' AND t.payment_approval_status = 'PENDING_APPROVAL'
+              )::int AS pending_count,
+              COUNT(*) FILTER (
+                WHERE t.transaction_status = 'PENDING' AND t.payment_approval_status = 'REJECTED'
+              )::int AS rejected_count
+         FROM business_transactions t
+        WHERE t.business_id = $1
+          AND t.type = 'SALE'
+          AND t.payment_method = ANY($5::text[])
+          AND t.payment_account_id IS NOT NULL
+          AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+          ${grpSql}
+        GROUP BY t.payment_account_id`,
+      grpParams
+    )).rows;
+
+    const walletMap = new Map();
+    for (const acc of configuredAccounts) {
+      if (query.provider && acc.provider !== query.provider) continue;
+      if (query.payment_account_id && acc.id !== query.payment_account_id) continue;
+      walletMap.set(acc.id, {
+        payment_account_id: acc.id,
+        label: acc.label,
+        provider: acc.provider,
+        account_title: acc.account_title,
+        account_number: acc.account_number,
+        is_active: acc.is_active !== false,
+        received_amount: '0.0000',
+        received_count: 0,
+        pending_amount: '0.0000',
+        pending_count: 0,
+        rejected_count: 0,
+        share_pct: '0.00',
+      });
+    }
+    for (const row of byWalletRows) {
+      const existing = walletMap.get(row.payment_account_id);
+      if (existing) {
+        existing.received_amount = row.received_amount;
+        existing.received_count = row.received_count;
+        existing.pending_amount = row.pending_amount;
+        existing.pending_count = row.pending_count;
+        existing.rejected_count = row.rejected_count;
+      } else {
+        walletMap.set(row.payment_account_id, {
+          payment_account_id: row.payment_account_id,
+          label: row.payment_account_label || row.payment_account_id,
+          provider: row.payment_account_provider || 'OTHER',
+          account_title: null,
+          account_number: null,
+          is_active: false,
+          received_amount: row.received_amount,
+          received_count: row.received_count,
+          pending_amount: row.pending_amount,
+          pending_count: row.pending_count,
+          rejected_count: row.rejected_count,
+          share_pct: '0.00',
+        });
+      }
+    }
+
+    const byWallet = [...walletMap.values()]
+      .map((item) => ({
+        ...item,
+        share_pct: percentShareMoney(item.received_amount, summary.curr_wallet_received),
+      }))
+      .sort((a, b) => {
+        const cmpRec = compareFixed(b.received_amount, a.received_amount, MONEY_SCALE);
+        if (cmpRec !== 0) return cmpRec;
+        return compareFixed(b.pending_amount, a.pending_amount, MONEY_SCALE);
+      });
+
+    // Daily trend: $1 business_id, $2 tz, $3 from, $4 to, $5 wallet methods
+    const dailyParams = [ctx.businessId, tz, from, to, DIGITAL_WALLET_METHODS];
+    const dailyFilters = [];
+    if (branchId) {
+      dailyParams.push(branchId);
+      dailyFilters.push(`AND t.branch_id = $${dailyParams.length}`);
+    }
+    if (query.provider) {
+      dailyParams.push(query.provider);
+      dailyFilters.push(`AND t.payment_account_provider = $${dailyParams.length}`);
+    }
+    if (query.payment_account_id) {
+      dailyParams.push(query.payment_account_id);
+      dailyFilters.push(`AND t.payment_account_id = $${dailyParams.length}`);
+    }
+    const dailySql = dailyFilters.join(' ');
+
+    const daily = (await c.query(
+      `WITH days AS (
+         SELECT generate_series($3::date, $4::date, interval '1 day')::date AS day
+       ),
+       agg AS (
+         SELECT (t.occurred_at AT TIME ZONE $2)::date AS day,
+                COALESCE(SUM(t.amount) FILTER (
+                  WHERE t.payment_method = ANY($5::text[])
+                    AND t.transaction_status = 'COMPLETED'
+                    AND t.payment_approval_status = 'APPROVED'
+                    ${dailySql}
+                ), 0)::numeric(19,4)::text AS wallet_received,
+                COALESCE(SUM(t.amount) FILTER (
+                  WHERE NOT (t.payment_method = ANY($5::text[]))
+                    AND t.transaction_status = 'COMPLETED'
+                    AND t.payment_status = 'PAID'
+                    ${branchId ? 'AND t.branch_id = $6' : ''}
+                ), 0)::numeric(19,4)::text AS cash_received,
+                COALESCE(SUM(t.amount) FILTER (
+                  WHERE t.transaction_status = 'PENDING'
+                    AND t.payment_approval_status = 'PENDING_APPROVAL'
+                    ${dailySql}
+                ), 0)::numeric(19,4)::text AS pending_approval_amount
+           FROM business_transactions t
+          WHERE t.business_id = $1
+            AND t.type = 'SALE'
+            AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+          GROUP BY 1
+       )
+       SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+              COALESCE(a.wallet_received, '0.0000') AS wallet_received,
+              COALESCE(a.cash_received, '0.0000') AS cash_received,
+              COALESCE(a.pending_approval_amount, '0.0000') AS pending_approval_amount
+         FROM days d
+         LEFT JOIN agg a ON a.day = d.day
+        ORDER BY d.day`,
+      dailyParams
+    )).rows;
+
+    // Pending approvals queue (latest 25 orders awaiting verification)
+    const queueParams = [ctx.businessId];
+    const queueFilters = [];
+    if (branchId) {
+      queueParams.push(branchId);
+      queueFilters.push(`AND t.branch_id = $${queueParams.length}`);
+    }
+    if (query.provider) {
+      queueParams.push(query.provider);
+      queueFilters.push(`AND t.payment_account_provider = $${queueParams.length}`);
+    }
+    if (query.payment_account_id) {
+      queueParams.push(query.payment_account_id);
+      queueFilters.push(`AND t.payment_account_id = $${queueParams.length}`);
+    }
+
+    const pendingApprovals = (await c.query(
+      `SELECT t.id, t.reference_no, t.customer_name, t.amount, t.payment_method,
+              t.payment_account_id, t.payment_account_label, t.payment_account_provider,
+              t.payment_proof_s3_key, t.payment_approval_status,
+              t.branch_id, b.name AS branch_name, u.full_name AS created_by_name,
+              t.occurred_at, t.created_at
+         FROM business_transactions t
+         JOIN business_branches b ON b.business_id = t.business_id AND b.id = t.branch_id
+         JOIN app_users u ON u.id = t.created_by
+        WHERE t.business_id = $1
+          AND t.type = 'SALE'
+          AND t.transaction_status = 'PENDING'
+          AND t.payment_approval_status = 'PENDING_APPROVAL'
+          ${queueFilters.join(' ')}
+        ORDER BY t.created_at DESC
+        LIMIT 25`,
+      queueParams
+    )).rows;
+
+    return {
+      period: { from, to, days, timezone: tz },
+      previous_period: { from: prevFrom, to: prevTo, days },
+      can_approve_payments: canApprovePayments,
+      filters: {
+        branch_id: branchId,
+        provider: query.provider || null,
+        payment_account_id: query.payment_account_id || null,
+      },
+      kpis: {
+        total_wallet_received: moneyComparison(summary.curr_wallet_received, summary.prev_wallet_received),
+        verified_wallet_orders: countComparison(summary.curr_verified_wallet_orders, summary.prev_verified_wallet_orders),
+        cash_and_other_received: moneyComparison(summary.curr_other_received, summary.prev_other_received),
+        pending_verification_amount: summary.curr_pending_amount,
+        pending_verification_count: summary.curr_pending_count,
+        rejected_amount: summary.curr_rejected_amount,
+        rejected_count: summary.curr_rejected_count,
+      },
+      by_wallet: byWallet,
+      daily,
+      pending_approvals: pendingApprovals,
+    };
+  });
+}
+
 module.exports = {
   getSpendingsDashboard,
   getOrdersDashboard,
   getEarningsDashboard,
+  getWalletsDashboard,
   compareFixed,
 };

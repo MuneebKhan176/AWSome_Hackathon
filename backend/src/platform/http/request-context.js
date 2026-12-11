@@ -35,7 +35,7 @@ function cors(allowed) {
     if (origin && allowed.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Business-Id, X-Request-Id, Idempotency-Key');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Business-Id, X-Request-Id, Idempotency-Key, X-Upload-Purpose');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       if (req.method === 'OPTIONS') return res.sendStatus(204);
     }

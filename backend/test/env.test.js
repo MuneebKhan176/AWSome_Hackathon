@@ -59,3 +59,31 @@ test('validates DB pool bounds, currency, timezone, CORS origins, and Phase 03 o
   assert.equal(c.operations.idempotencyTtlHours, 48);
   assert.equal(c.operations.defaultBranchRequired, true);
 });
+
+test('validates Phase 06 S3 storage environment configuration', () => {
+  assert.throws(() => loadConfig('api', { ...base, S3_BUCKET: 'INVALID BUCKET!' }), /S3_BUCKET/);
+  assert.throws(() => loadConfig('api', { ...base, S3_ENDPOINT: 'not-a-url' }), /S3_ENDPOINT/);
+  assert.throws(() => loadConfig('api', { ...base, S3_MAX_UPLOAD_MB: '25' }), /S3_MAX_UPLOAD_MB/);
+  assert.throws(() => loadConfig('api', { ...base, AWS_ACCESS_KEY_ID: 'only-key' }), /AWS_ACCESS_KEY_ID/);
+
+  const c = loadConfig('api', {
+    ...base,
+    S3_BUCKET: 'karobar-media-prod',
+    S3_REGION: 'ap-south-1',
+    S3_ENDPOINT: 'http://localhost:9000',
+    S3_FORCE_PATH_STYLE: 'true',
+    S3_PRESIGN_PUT_TTL_SECONDS: '300',
+    S3_PRESIGN_GET_TTL_SECONDS: '600',
+    S3_MAX_UPLOAD_MB: '10',
+    AWS_ACCESS_KEY_ID: 'minioadmin',
+    AWS_SECRET_ACCESS_KEY: 'minioadmin',
+  });
+  assert.equal(c.s3.bucket, 'karobar-media-prod');
+  assert.equal(c.s3.region, 'ap-south-1');
+  assert.equal(c.s3.endpoint, 'http://localhost:9000');
+  assert.equal(c.s3.forcePathStyle, true);
+  assert.equal(c.s3.presignPutTtlSeconds, 300);
+  assert.equal(c.s3.presignGetTtlSeconds, 600);
+  assert.equal(c.s3.maxUploadBytes, 10 * 1024 * 1024);
+  assert.equal(c.s3.hasStaticCredentials, true);
+});

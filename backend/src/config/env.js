@@ -82,6 +82,18 @@ function loadConfig(processRole, env = process.env) {
   const dbSslRaw = str('DB_SSL', 'true').toLowerCase();
   if (!['true', 'false'].includes(dbSslRaw)) errors.push('DB_SSL must be true or false');
 
+  const s3Bucket = str('S3_BUCKET');
+  if (s3Bucket !== undefined && !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(s3Bucket)) {
+    errors.push('S3_BUCKET must be 3-63 lowercase letters, digits, dots, or hyphens');
+  }
+  const s3Endpoint = url('S3_ENDPOINT');
+  const s3Region = str('S3_REGION', 'ap-southeast-2');
+  const awsAccessKeyId = str('AWS_ACCESS_KEY_ID');
+  const awsSecretAccessKey = str('AWS_SECRET_ACCESS_KEY');
+  if (Boolean(awsAccessKeyId) !== Boolean(awsSecretAccessKey)) {
+    errors.push('AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must either both be set or both be omitted (for EC2 IAM role)');
+  }
+
   const config = {
     processRole,
     nodeEnv,
@@ -113,6 +125,16 @@ function loadConfig(processRole, env = process.env) {
       idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24, 1, 8760),
       defaultBranchRequired: bool('OPERATIONS_DEFAULT_BRANCH_REQUIRED', false),
       allowNegativeStockDefault: bool('INVENTORY_ALLOW_NEGATIVE_DEFAULT', false),
+    },
+    s3: {
+      bucket: s3Bucket || null,
+      region: s3Region,
+      endpoint: s3Endpoint || null,
+      forcePathStyle: bool('S3_FORCE_PATH_STYLE', false),
+      presignPutTtlSeconds: int('S3_PRESIGN_PUT_TTL_SECONDS', 300, 60, 900),
+      presignGetTtlSeconds: int('S3_PRESIGN_GET_TTL_SECONDS', 300, 60, 3600),
+      maxUploadBytes: int('S3_MAX_UPLOAD_MB', 5, 1, 10) * 1024 * 1024,
+      hasStaticCredentials: Boolean(awsAccessKeyId && awsSecretAccessKey),
     },
   };
 

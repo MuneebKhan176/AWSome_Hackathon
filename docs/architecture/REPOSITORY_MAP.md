@@ -10,10 +10,10 @@ The phase documents describe a *target* layout. This file records where each con
 | `backend/src/server.ts` | `backend/server.js` | API entrypoint (JavaScript, CommonJS). |
 | `backend/src/worker.ts` | `backend/worker.js` | Worker entrypoint, same image. |
 | `backend/src/app.ts` | `backend/src/app.js` | Express app factory. |
-| `backend/src/config/env.ts` | `backend/src/config/env.js` | Fail-fast env validation (API + worker + DB + Phase 03 flags). |
-| `backend/src/platform/*` | `backend/src/platform/{database,tenancy,audit,http,health,math,observability}/` | Includes `math/decimal.js` BigInt fixed-point money/qty helpers. |
-| `backend/src/modules/*` | `backend/src/modules/{businesses,catalog,parties,transactions,dashboards}/` | Phase 02–05 modules. |
-| SQL migrations | `Database/001_*.sql`–`008_*.sql` | Numbered SQL run by `Database/migrate.js` (see ADR-002, ADR-003). |
+| `backend/src/config/env.ts` | `backend/src/config/env.js` | Fail-fast env validation (API + worker + DB + Phase 03/06 S3 flags). |
+| `backend/src/platform/*` | `backend/src/platform/{database,tenancy,audit,http,health,math,observability,storage}/` | Includes `math/decimal.js` and `storage/{s3,routes}.js`. |
+| `backend/src/modules/*` | `backend/src/modules/{businesses,catalog,parties,transactions,dashboards}/` | Phase 02–06 modules. |
+| SQL migrations | `Database/001_*.sql`–`010_*.sql` | Numbered SQL run by `Database/migrate.js` (see ADR-002, ADR-003). |
 | DB pool | `Database/db.js` | Shared by auth and new modules. |
 | `backend/src/seeds/` | `backend/src/seeds/demo-business.js` | Labelled SAMPLE seed data. |
 | tests | `backend/test/*.test.js` | `node:test`, no extra deps (`env`, `validate`, `decimal`, `api-validation`, `tenant-isolation`, `transactions`). |

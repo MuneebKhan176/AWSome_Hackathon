@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fetchPresignedView, uploadMedia } from './api';
 import TransactionDetailModal from './TransactionDetailModal';
 import {
+  DIGITAL_WALLET_METHODS,
+  PAYMENT_APPROVAL_STATUSES,
   PAYMENT_METHODS,
   SALE_PAYMENT_STATUSES,
   SALE_STATUSES,
@@ -11,13 +14,14 @@ import {
   statusBadgeClass,
 } from './txUtils';
 
-export default function OrdersPage({ request, business, settings, onError, onNotice, autoOpenCreate, onClearAutoOpen, onStockChanged, initialFilters = null }) {
+export default function OrdersPage({ request, token, business, settings, onError, onNotice, autoOpenCreate, onClearAutoOpen, onStockChanged, initialFilters = null }) {
   const role = business?.my_role;
   const branchRestricted = business?.my_branch_id;
   const currency = business?.default_currency || 'PKR';
   const allowNegativeStock = Boolean(settings?.allow_negative_stock);
   const canCreate = ['OWNER', 'MANAGER', 'CASHIER'].includes(role);
   const canCancelCompleted = ['OWNER', 'MANAGER'].includes(role);
+  const canApprovePayments = Boolean(business?.my_can_approve_payments) || role === 'OWNER';
 
   const [orders, setOrders] = useState([]);
   const [hasMore, setHasMore] = useState(false);
@@ -27,6 +31,7 @@ export default function OrdersPage({ request, business, settings, onError, onNot
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(initialFilters?.status || '');
   const [paymentFilter, setPaymentFilter] = useState(initialFilters?.payment_status || '');
+  const [approvalFilter, setApprovalFilter] = useState(initialFilters?.payment_approval_status || '');
   const [branchFilter, setBranchFilter] = useState(initialFilters?.branch_id || '');
   const [fromDate, setFromDate] = useState(initialFilters?.from || '');
   const [toDate, setToDate] = useState(initialFilters?.to || '');
@@ -35,6 +40,7 @@ export default function OrdersPage({ request, business, settings, onError, onNot
     if (!initialFilters) return;
     setStatusFilter(initialFilters.status || '');
     setPaymentFilter(initialFilters.payment_status || '');
+    setApprovalFilter(initialFilters.payment_approval_status || '');
     setBranchFilter(initialFilters.branch_id || '');
     setFromDate(initialFilters.from || '');
     setToDate(initialFilters.to || '');
@@ -45,11 +51,15 @@ export default function OrdersPage({ request, business, settings, onError, onNot
   const [products, setProducts] = useState([]);
   const [unitsMap, setUnitsMap] = useState({});
   const [customers, setCustomers] = useState([]);
+  const [paymentAccounts, setPaymentAccounts] = useState([]);
 
   const [detailOrder, setDetailOrder] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [actionModal, setActionModal] = useState(null); // { kind: 'complete' | 'payment' | 'cancel', order }
+  const [actionModal, setActionModal] = useState(null); // { kind: 'complete' | 'payment' | 'cancel' | 'approve' | 'reject' | 'resubmit', order }
   const [actionForm, setActionForm] = useState({});
+  const [actionProofUrl, setActionProofUrl] = useState(null);
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey('ord'));
@@ -64,6 +74,8 @@ export default function OrdersPage({ request, business, settings, onError, onNot
     payment_method: 'CASH',
     payment_status: 'PAID',
     transaction_status: 'COMPLETED',
+    payment_account_id: '',
+    payment_proof_s3_key: '',
     description: '',
     items: [{ product_id: '', quantity: '1', unit_price: '' }],
   });
@@ -78,6 +90,7 @@ export default function OrdersPage({ request, business, settings, onError, onNot
           q: search || undefined,
           status: statusFilter || undefined,
           payment_status: paymentFilter || undefined,
+          payment_approval_status: approvalFilter || undefined,
           branch_id: branchFilter || undefined,
           from: fromDate || undefined,
           to: toDate || undefined,
@@ -91,31 +104,39 @@ export default function OrdersPage({ request, business, settings, onError, onNot
     } finally {
       setLoading(false);
     }
-  }, [request, offset, search, statusFilter, paymentFilter, branchFilter, fromDate, toDate, onError]);
+  }, [request, offset, search, statusFilter, paymentFilter, approvalFilter, branchFilter, fromDate, toDate, onError]);
 
   const loadLookups = useCallback(async () => {
     try {
-      const [brRes, prodRes, unitRes, custRes] = await Promise.all([
+      const [brRes, prodRes, unitRes, custRes, accRes] = await Promise.all([
         request('business/branches', { query: { limit: 100 } }),
         request('catalog/products', { query: { limit: 100 } }),
         request('catalog/units', { query: { limit: 100 } }),
         request('parties/customers', { query: { limit: 100 } }),
+        request('business/payment-accounts'),
       ]);
       setBranches(brRes.data || []);
       setProducts(prodRes.data || []);
       setUnitsMap(Object.fromEntries((unitRes.data || []).map((u) => [u.id, u])));
       setCustomers(custRes.data || []);
+      setPaymentAccounts(accRes.data || settings?.preferences?.payment_accounts || []);
     } catch {
       // Non-fatal; individual lists still surface errors on submit if needed
     }
-  }, [request]);
+  }, [request, settings]);
 
   useEffect(() => { loadOrders(); }, [loadOrders]);
   useEffect(() => { loadLookups(); }, [loadLookups]);
 
+  const activePaymentAccounts = useMemo(
+    () => (paymentAccounts || []).filter((a) => a.is_active !== false),
+    [paymentAccounts]
+  );
+
   const openCreateModal = useCallback(() => {
     const primary = branches.find((b) => b.is_primary) || branches[0];
     setIdempotencyKey(newIdempotencyKey('ord'));
+    setProofPreviewUrl('');
     setOrderForm({
       branch_id: branchRestricted || primary?.id || '',
       customerMode: 'walkin',
@@ -127,11 +148,13 @@ export default function OrdersPage({ request, business, settings, onError, onNot
       payment_method: 'CASH',
       payment_status: 'PAID',
       transaction_status: 'COMPLETED',
+      payment_account_id: activePaymentAccounts[0]?.id || '',
+      payment_proof_s3_key: '',
       description: '',
       items: [{ product_id: products[0]?.id || '', quantity: '1', unit_price: products[0]?.default_selling_price || '' }],
     });
     setCreateOpen(true);
-  }, [branches, branchRestricted, products]);
+  }, [branches, branchRestricted, products, activePaymentAccounts]);
 
   useEffect(() => {
     if (autoOpenCreate && canCreate) {
@@ -184,8 +207,43 @@ export default function OrdersPage({ request, business, settings, onError, onNot
     return { subtotal, discount: Number.isFinite(discount) ? discount : 0, total };
   }, [orderForm.items, orderForm.discount, productById]);
 
+  const isDigitalOrder = DIGITAL_WALLET_METHODS.includes(orderForm.payment_method);
+
+  const handleProofUpload = async (file, onUploaded) => {
+    if (!file) return;
+    setUploadingProof(true);
+    onError('');
+    try {
+      const localUrl = URL.createObjectURL(file);
+      setProofPreviewUrl(localUrl);
+      const uploaded = await uploadMedia({
+        file,
+        purpose: 'PAYMENT_PROOF',
+        token,
+        businessId: business?.id,
+      });
+      onUploaded(uploaded.key);
+      onNotice('Payment screenshot uploaded to secure storage.');
+    } catch (err) {
+      setProofPreviewUrl('');
+      onError(err.message);
+    } finally {
+      setUploadingProof(false);
+    }
+  };
+
   const submitOrder = async (e) => {
     e.preventDefault();
+    if (isDigitalOrder) {
+      if (!orderForm.payment_account_id) {
+        onError('Select a store wallet or bank account before submitting this order.');
+        return;
+      }
+      if (!orderForm.payment_proof_s3_key) {
+        onError('Attach a payment screenshot before submitting a digital/wallet order.');
+        return;
+      }
+    }
     setSaving(true);
     onError('');
     try {
@@ -205,8 +263,14 @@ export default function OrdersPage({ request, business, settings, onError, onNot
         })),
         discount: String(orderForm.discount || '0').trim(),
         payment_method: orderForm.payment_method,
-        payment_status: orderForm.payment_status,
-        transaction_status: orderForm.transaction_status,
+        payment_status: isDigitalOrder ? 'UNPAID' : orderForm.payment_status,
+        transaction_status: isDigitalOrder ? 'PENDING' : orderForm.transaction_status,
+        ...(isDigitalOrder
+          ? {
+              payment_account_id: orderForm.payment_account_id,
+              payment_proof_s3_key: orderForm.payment_proof_s3_key,
+            }
+          : {}),
         ...(orderForm.description.trim() ? { description: orderForm.description.trim() } : {}),
       };
       const res = await request('orders', {
@@ -215,7 +279,12 @@ export default function OrdersPage({ request, business, settings, onError, onNot
         headers: { 'Idempotency-Key': idempotencyKey },
       });
       setCreateOpen(false);
-      onNotice(`Order ${res.data.reference_no} saved.`);
+      setProofPreviewUrl('');
+      onNotice(
+        isDigitalOrder
+          ? `Order ${res.data.reference_no} saved as PENDING awaiting owner/focal person payment verification.`
+          : `Order ${res.data.reference_no} saved.`
+      );
       await Promise.all([loadOrders(), loadLookups()]);
       onStockChanged?.();
     } catch (err) {
@@ -227,10 +296,31 @@ export default function OrdersPage({ request, business, settings, onError, onNot
 
   const openAction = (kind, order) => {
     setActionModal({ kind, order });
+    setActionProofUrl(null);
+    setProofPreviewUrl('');
     if (kind === 'complete') {
       setActionForm({ payment_method: order.payment_method || 'CASH', payment_status: order.payment_status === 'UNPAID' ? 'PAID' : order.payment_status });
     } else if (kind === 'payment') {
       setActionForm({ payment_method: order.payment_method || 'CASH', payment_status: order.payment_status });
+    } else if (kind === 'approve') {
+      setActionForm({ note: '' });
+      if (order.payment_proof_s3_key && token && business?.id) {
+        fetchPresignedView(order.payment_proof_s3_key, { token, businessId: business.id })
+          .then((u) => setActionProofUrl(u))
+          .catch(() => {});
+      }
+    } else if (kind === 'reject') {
+      setActionForm({ reason: '' });
+      if (order.payment_proof_s3_key && token && business?.id) {
+        fetchPresignedView(order.payment_proof_s3_key, { token, businessId: business.id })
+          .then((u) => setActionProofUrl(u))
+          .catch(() => {});
+      }
+    } else if (kind === 'resubmit') {
+      setActionForm({
+        payment_account_id: order.payment_account_id || activePaymentAccounts[0]?.id || '',
+        payment_proof_s3_key: '',
+      });
     } else {
       setActionForm({ reason: '', payment_status: order.payment_status === 'PAID' ? 'REFUNDED' : order.payment_status });
     }
@@ -239,22 +329,50 @@ export default function OrdersPage({ request, business, settings, onError, onNot
   const submitAction = async (e) => {
     e.preventDefault();
     if (!actionModal) return;
+    if (actionModal.kind === 'resubmit' && (!actionForm.payment_account_id || !actionForm.payment_proof_s3_key)) {
+      onError('Select a wallet account and upload a payment screenshot.');
+      return;
+    }
     setSaving(true);
     onError('');
     try {
       const { kind, order } = actionModal;
-      const endpoint = kind === 'complete' ? 'complete' : kind === 'payment' ? 'payment' : 'cancel';
-      const body = kind === 'cancel'
-        ? { reason: actionForm.reason.trim(), payment_status: actionForm.payment_status }
-        : { payment_method: actionForm.payment_method, payment_status: actionForm.payment_status };
+      const endpointMap = {
+        complete: 'complete',
+        payment: 'payment',
+        cancel: 'cancel',
+        approve: 'approve-payment',
+        reject: 'reject-payment',
+        resubmit: 'resubmit-payment',
+      };
+      const endpoint = endpointMap[kind];
+      let body = {};
+      if (kind === 'cancel') {
+        body = { reason: actionForm.reason.trim(), payment_status: actionForm.payment_status };
+      } else if (kind === 'approve') {
+        body = actionForm.note?.trim() ? { note: actionForm.note.trim() } : {};
+      } else if (kind === 'reject') {
+        body = { reason: actionForm.reason.trim() };
+      } else if (kind === 'resubmit') {
+        body = {
+          payment_account_id: actionForm.payment_account_id,
+          payment_proof_s3_key: actionForm.payment_proof_s3_key,
+        };
+      } else {
+        body = { payment_method: actionForm.payment_method, payment_status: actionForm.payment_status };
+      }
       const res = await request(`orders/${order.id}/${endpoint}`, { method: 'POST', body });
       setActionModal(null);
       if (detailOrder?.id === order.id) setDetailOrder(res.data);
-      onNotice(
-        kind === 'complete' ? `Order ${order.reference_no} marked completed.`
-          : kind === 'payment' ? `Payment updated for ${order.reference_no}.`
-            : `Order ${order.reference_no} cancelled and stock restored.`
-      );
+      const noticeMap = {
+        complete: `Order ${order.reference_no} marked completed.`,
+        payment: `Payment updated for ${order.reference_no}.`,
+        cancel: `Order ${order.reference_no} cancelled and stock restored.`,
+        approve: `Payment verified and order ${order.reference_no} marked COMPLETED.`,
+        reject: `Payment rejected for ${order.reference_no}; order remains PENDING.`,
+        resubmit: `Updated payment screenshot submitted for ${order.reference_no}.`,
+      };
+      onNotice(noticeMap[kind]);
       await Promise.all([loadOrders(), ...(kind === 'cancel' ? [loadLookups()] : [])]);
       if (kind === 'cancel') onStockChanged?.();
     } catch (err) {
@@ -306,7 +424,7 @@ export default function OrdersPage({ request, business, settings, onError, onNot
             ))}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <input
               className="field"
               value={search}
@@ -320,6 +438,14 @@ export default function OrdersPage({ request, business, settings, onError, onNot
             >
               <option value="">All payments</option>
               {SALE_PAYMENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <select
+              className="field"
+              value={approvalFilter}
+              onChange={(e) => { setApprovalFilter(e.target.value); setOffset(0); }}
+            >
+              <option value="">All verifications</option>
+              {PAYMENT_APPROVAL_STATUSES.map((s) => <option key={s} value={s}>{formatLabel(s)}</option>)}
             </select>
             {!branchRestricted && (
               <select
@@ -346,12 +472,12 @@ export default function OrdersPage({ request, business, settings, onError, onNot
                 onChange={(e) => { setToDate(e.target.value); setOffset(0); }}
                 aria-label="To date"
               />
-              {(search || statusFilter || paymentFilter || branchFilter || fromDate || toDate) && (
+              {(search || statusFilter || paymentFilter || approvalFilter || branchFilter || fromDate || toDate) && (
                 <button
                   type="button"
                   className="btn-secondary shrink-0 px-3 text-xs"
                   onClick={() => {
-                    setSearch(''); setStatusFilter(''); setPaymentFilter('');
+                    setSearch(''); setStatusFilter(''); setPaymentFilter(''); setApprovalFilter('');
                     setBranchFilter(''); setFromDate(''); setToDate(''); setOffset(0);
                   }}
                 >
@@ -415,24 +541,49 @@ export default function OrdersPage({ request, business, settings, onError, onNot
                       <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass(order.payment_status)}`}>
                         {order.payment_status}
                       </span>
-                      <div className="mt-1 text-[11px] text-neutral-500">{formatLabel(order.payment_method)}</div>
+                      <div className="mt-1 text-[11px] text-neutral-500">
+                        {formatLabel(order.payment_method)}
+                        {order.payment_account_label ? ` · ${order.payment_account_label}` : ''}
+                      </div>
                     </td>
                     <td>
                       <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusBadgeClass(order.transaction_status)}`}>
                         {order.transaction_status}
                       </span>
+                      {order.payment_approval_status && order.payment_approval_status !== 'NOT_REQUIRED' && (
+                        <div className="mt-1">
+                          <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClass(order.payment_approval_status)}`}>
+                            {formatLabel(order.payment_approval_status)}
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td>
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className="text-xs font-semibold text-saffron hover:underline" onClick={() => setDetailOrder(order)}>
                           View
                         </button>
-                        {canCreate && order.transaction_status === 'PENDING' && (
+                        {canApprovePayments && order.transaction_status === 'PENDING' && ['PENDING_APPROVAL', 'REJECTED'].includes(order.payment_approval_status) && (
+                          <button type="button" className="text-xs font-semibold text-emerald-400 hover:underline" onClick={() => openAction('approve', order)}>
+                            Approve
+                          </button>
+                        )}
+                        {canApprovePayments && order.transaction_status === 'PENDING' && order.payment_approval_status === 'PENDING_APPROVAL' && (
+                          <button type="button" className="text-xs text-amber-400 hover:underline" onClick={() => openAction('reject', order)}>
+                            Reject
+                          </button>
+                        )}
+                        {canCreate && order.transaction_status === 'PENDING' && ['PENDING_APPROVAL', 'REJECTED'].includes(order.payment_approval_status) && (
+                          <button type="button" className="text-xs text-neutral-300 hover:underline" onClick={() => openAction('resubmit', order)}>
+                            Resubmit
+                          </button>
+                        )}
+                        {canCreate && order.transaction_status === 'PENDING' && order.payment_approval_status === 'NOT_REQUIRED' && !DIGITAL_WALLET_METHODS.includes(order.payment_method) && (
                           <button type="button" className="text-xs text-emerald-400 hover:underline" onClick={() => openAction('complete', order)}>
                             Complete
                           </button>
                         )}
-                        {canCreate && order.transaction_status !== 'CANCELLED' && (
+                        {canCreate && order.transaction_status !== 'CANCELLED' && !DIGITAL_WALLET_METHODS.includes(order.payment_method) && (
                           <button type="button" className="text-xs text-neutral-300 hover:underline" onClick={() => openAction('payment', order)}>
                             Payment
                           </button>
@@ -468,13 +619,24 @@ export default function OrdersPage({ request, business, settings, onError, onNot
         <TransactionDetailModal
           tx={detailOrder}
           currency={currency}
+          token={token}
+          businessId={business?.id}
           onClose={() => setDetailOrder(null)}
           actions={(
             <>
-              {canCreate && detailOrder.transaction_status === 'PENDING' && (
+              {canApprovePayments && detailOrder.transaction_status === 'PENDING' && ['PENDING_APPROVAL', 'REJECTED'].includes(detailOrder.payment_approval_status) && (
+                <button type="button" className="btn" onClick={() => openAction('approve', detailOrder)}>Approve payment</button>
+              )}
+              {canApprovePayments && detailOrder.transaction_status === 'PENDING' && detailOrder.payment_approval_status === 'PENDING_APPROVAL' && (
+                <button type="button" className="btn-secondary border-amber-900/70 text-amber-300" onClick={() => openAction('reject', detailOrder)}>Reject proof</button>
+              )}
+              {canCreate && detailOrder.transaction_status === 'PENDING' && ['PENDING_APPROVAL', 'REJECTED'].includes(detailOrder.payment_approval_status) && (
+                <button type="button" className="btn-secondary" onClick={() => openAction('resubmit', detailOrder)}>Resubmit proof</button>
+              )}
+              {canCreate && detailOrder.transaction_status === 'PENDING' && detailOrder.payment_approval_status === 'NOT_REQUIRED' && !DIGITAL_WALLET_METHODS.includes(detailOrder.payment_method) && (
                 <button type="button" className="btn" onClick={() => openAction('complete', detailOrder)}>Complete order</button>
               )}
-              {canCreate && detailOrder.transaction_status !== 'CANCELLED' && (
+              {canCreate && detailOrder.transaction_status !== 'CANCELLED' && !DIGITAL_WALLET_METHODS.includes(detailOrder.payment_method) && (
                 <button type="button" className="btn-secondary" onClick={() => openAction('payment', detailOrder)}>Update payment</button>
               )}
               {canCancelOrder(detailOrder) && (
@@ -522,7 +684,8 @@ export default function OrdersPage({ request, business, settings, onError, onNot
                     <span className="field-label">Order status</span>
                     <select
                       className="field"
-                      value={orderForm.transaction_status}
+                      disabled={isDigitalOrder}
+                      value={isDigitalOrder ? 'PENDING' : orderForm.transaction_status}
                       onChange={(e) => setOrderForm({ ...orderForm, transaction_status: e.target.value })}
                     >
                       <option value="COMPLETED">COMPLETED</option>
@@ -679,10 +842,14 @@ export default function OrdersPage({ request, business, settings, onError, onNot
                       value={orderForm.payment_method}
                       onChange={(e) => {
                         const pm = e.target.value;
+                        const digital = DIGITAL_WALLET_METHODS.includes(pm);
                         setOrderForm((prev) => ({
                           ...prev,
                           payment_method: pm,
-                          payment_status: pm === 'CREDIT' ? 'UNPAID' : prev.payment_status,
+                          transaction_status: digital ? 'PENDING' : prev.transaction_status,
+                          payment_status: digital ? 'UNPAID' : pm === 'CREDIT' ? 'UNPAID' : prev.payment_status,
+                          payment_account_id: digital ? (prev.payment_account_id || activePaymentAccounts[0]?.id || '') : '',
+                          payment_proof_s3_key: digital ? prev.payment_proof_s3_key : '',
                         }));
                       }}
                     >
@@ -693,7 +860,8 @@ export default function OrdersPage({ request, business, settings, onError, onNot
                     <span className="field-label">Payment status</span>
                     <select
                       className="field"
-                      value={orderForm.payment_status}
+                      disabled={isDigitalOrder}
+                      value={isDigitalOrder ? 'UNPAID' : orderForm.payment_status}
                       onChange={(e) => setOrderForm({ ...orderForm, payment_status: e.target.value })}
                     >
                       {['PAID', 'UNPAID', 'PARTIAL'].map((s) => <option key={s} value={s}>{s}</option>)}
@@ -711,6 +879,91 @@ export default function OrdersPage({ request, business, settings, onError, onNot
                     />
                   </label>
                 </div>
+
+                {isDigitalOrder && (
+                  <div className="space-y-4 rounded-xl border border-amber-900/60 bg-[#1a1308] p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wider text-saffron">
+                          Wallet / Digital Payment Verification Required
+                        </p>
+                        <p className="mt-1 text-xs text-amber-200/80">
+                          Order stays <strong>PENDING</strong> and payment stays <strong>UNPAID</strong> until verified by the Owner or a Focal Person.
+                        </p>
+                      </div>
+                    </div>
+
+                    {activePaymentAccounts.length === 0 ? (
+                      <p className="rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-xs text-red-300">
+                        No active store wallet/bank accounts configured yet. Ask the Owner to add one under Workspace → Wallets & Accounts.
+                      </p>
+                    ) : (
+                      <>
+                        <label className="block">
+                          <span className="field-label">Select receiving store account *</span>
+                          <select
+                            required
+                            className="field"
+                            value={orderForm.payment_account_id}
+                            onChange={(e) => setOrderForm({ ...orderForm, payment_account_id: e.target.value })}
+                          >
+                            <option value="">Choose store wallet or bank account…</option>
+                            {activePaymentAccounts.map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.label} ({formatLabel(acc.provider)} · {acc.account_number})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        {(() => {
+                          const selectedAcc = activePaymentAccounts.find((a) => a.id === orderForm.payment_account_id);
+                          if (!selectedAcc) return null;
+                          return (
+                            <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3 text-xs text-neutral-300">
+                              <div className="font-semibold text-white">
+                                {selectedAcc.account_title} · <span className="text-saffron">{selectedAcc.account_number}</span>
+                              </div>
+                              {selectedAcc.instructions && (
+                                <p className="mt-1 text-neutral-400">{selectedAcc.instructions}</p>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </>
+                    )}
+
+                    <div className="space-y-2">
+                      <label className="block">
+                        <span className="field-label">Upload payment screenshot * (PNG / JPEG / WebP, max 10 MB)</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="block w-full text-xs text-neutral-300 file:mr-3 file:rounded-lg file:border file:border-neutral-700 file:bg-neutral-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-saffron hover:file:border-saffron"
+                          disabled={uploadingProof}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              handleProofUpload(f, (key) => setOrderForm((prev) => ({ ...prev, payment_proof_s3_key: key })));
+                            }
+                          }}
+                        />
+                      </label>
+                      {uploadingProof && <p className="text-xs text-saffron">Uploading screenshot to S3…</p>}
+                      {orderForm.payment_proof_s3_key && (
+                        <div className="flex items-center gap-3 rounded-lg border border-emerald-900/70 bg-emerald-950/30 p-2.5 text-xs text-emerald-300">
+                          {proofPreviewUrl && (
+                            <img src={proofPreviewUrl} alt="Uploaded proof" className="h-12 w-12 rounded object-cover" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-semibold">Screenshot attached</p>
+                            <p className="truncate font-mono text-[11px] text-emerald-400/80">{orderForm.payment_proof_s3_key}</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <label className="block">
                   <span className="field-label">Order note (optional)</span>
@@ -735,7 +988,9 @@ export default function OrdersPage({ request, business, settings, onError, onNot
 
                 <div className="flex justify-end gap-2">
                   <button type="button" className="btn-secondary" onClick={() => setCreateOpen(false)}>Cancel</button>
-                  <button className="btn" disabled={saving}>{saving ? 'Saving order…' : 'Create order'}</button>
+                  <button className="btn" disabled={saving || uploadingProof || (isDigitalOrder && !orderForm.payment_proof_s3_key)}>
+                    {saving ? 'Saving order…' : isDigitalOrder ? 'Submit pending order' : 'Create order'}
+                  </button>
                 </div>
               </form>
             )}
@@ -748,16 +1003,102 @@ export default function OrdersPage({ request, business, settings, onError, onNot
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           onMouseDown={(e) => { if (e.target === e.currentTarget) setActionModal(null); }}
         >
-          <section className="panel w-full max-w-md p-6">
+          <section className="panel max-h-[90vh] w-full max-w-md overflow-y-auto p-6">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-bold">
-                {actionModal.kind === 'complete' ? 'Complete order' : actionModal.kind === 'payment' ? 'Update payment' : 'Cancel order'}
+                {actionModal.kind === 'complete' ? 'Complete order'
+                  : actionModal.kind === 'payment' ? 'Update payment'
+                    : actionModal.kind === 'approve' ? 'Approve wallet payment'
+                      : actionModal.kind === 'reject' ? 'Reject payment proof'
+                        : actionModal.kind === 'resubmit' ? 'Resubmit payment screenshot'
+                          : 'Cancel order'}
               </h2>
               <button type="button" onClick={() => setActionModal(null)} className="rounded-lg px-2 py-1 text-xl text-neutral-400 hover:bg-neutral-800">×</button>
             </div>
-            <p className="mb-4 text-xs text-neutral-400">Reference: {actionModal.order.reference_no}</p>
+            <p className="mb-4 text-xs text-neutral-400">
+              Reference: {actionModal.order.reference_no} · Amount: <strong className="text-saffron">{formatMoney(actionModal.order.amount, currency)}</strong>
+            </p>
             <form onSubmit={submitAction} className="space-y-4">
-              {actionModal.kind === 'cancel' ? (
+              {actionModal.kind === 'approve' || actionModal.kind === 'reject' ? (
+                <>
+                  <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-3 text-xs text-neutral-300">
+                    <div>
+                      Target wallet: <strong className="text-white">{actionModal.order.payment_account_label || actionModal.order.payment_account_id}</strong>
+                    </div>
+                    {actionProofUrl ? (
+                      <a href={actionProofUrl} target="_blank" rel="noreferrer" className="mt-3 block text-center">
+                        <img src={actionProofUrl} alt="Payment proof" className="mx-auto max-h-56 rounded-lg border border-neutral-800 object-contain" />
+                        <span className="mt-1 inline-block text-[11px] text-saffron underline">Open full screenshot</span>
+                      </a>
+                    ) : (
+                      <p className="mt-2 text-neutral-500">Loading payment screenshot…</p>
+                    )}
+                  </div>
+                  {actionModal.kind === 'approve' ? (
+                    <label className="block">
+                      <span className="field-label">Verification note (optional)</span>
+                      <input
+                        className="field"
+                        maxLength={240}
+                        placeholder="e.g. Received in JazzCash #112"
+                        value={actionForm.note || ''}
+                        onChange={(e) => setActionForm({ ...actionForm, note: e.target.value })}
+                      />
+                    </label>
+                  ) : (
+                    <label className="block">
+                      <span className="field-label">Rejection reason *</span>
+                      <textarea
+                        required
+                        minLength={2}
+                        maxLength={240}
+                        rows={3}
+                        className="field"
+                        placeholder="e.g. Screenshot amount mismatched or unclear"
+                        value={actionForm.reason || ''}
+                        onChange={(e) => setActionForm({ ...actionForm, reason: e.target.value })}
+                      />
+                    </label>
+                  )}
+                </>
+              ) : actionModal.kind === 'resubmit' ? (
+                <>
+                  <label className="block">
+                    <span className="field-label">Store wallet / bank account *</span>
+                    <select
+                      required
+                      className="field"
+                      value={actionForm.payment_account_id || ''}
+                      onChange={(e) => setActionForm({ ...actionForm, payment_account_id: e.target.value })}
+                    >
+                      <option value="">Choose store account…</option>
+                      {activePaymentAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.label} ({formatLabel(acc.provider)} · {acc.account_number})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="field-label">New payment screenshot *</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="block w-full text-xs text-neutral-300 file:mr-3 file:rounded-lg file:border file:border-neutral-700 file:bg-neutral-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-saffron"
+                      disabled={uploadingProof}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          handleProofUpload(f, (key) => setActionForm((prev) => ({ ...prev, payment_proof_s3_key: key })));
+                        }
+                      }}
+                    />
+                  </label>
+                  {proofPreviewUrl && (
+                    <img src={proofPreviewUrl} alt="New proof preview" className="mx-auto max-h-40 rounded-lg border border-neutral-800 object-contain" />
+                  )}
+                </>
+              ) : actionModal.kind === 'cancel' ? (
                 <>
                   <p className="rounded-xl border border-neutral-800 bg-neutral-950 p-3 text-xs text-neutral-400">
                     Cancelling this order will restore tracked item quantities back to product stock once.
@@ -814,7 +1155,7 @@ export default function OrdersPage({ request, business, settings, onError, onNot
               )}
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" className="btn-secondary" onClick={() => setActionModal(null)}>Close</button>
-                <button className="btn" disabled={saving}>{saving ? 'Updating…' : 'Confirm'}</button>
+                <button className="btn" disabled={saving || uploadingProof}>{saving ? 'Updating…' : 'Confirm'}</button>
               </div>
             </form>
           </section>

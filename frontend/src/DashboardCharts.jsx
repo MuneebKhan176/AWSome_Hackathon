@@ -496,3 +496,241 @@ export function MultiLineAreaChart({ data = [], currency = 'PKR', onSelectDay })
     </div>
   );
 }
+
+export function WalletReceiptsBarChart({ wallets = [], currency = 'PKR', onSelectWallet }) {
+  const [hoverIdx, setHoverIdx] = useState(null);
+  const W = 760;
+  const H = 250;
+  const pad = { top: 20, right: 16, bottom: 44, left: 56 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+
+  const maxVal = useMemo(() => {
+    let m = 1;
+    for (const w of wallets) {
+      const rec = Number(w.received_amount || 0);
+      const pend = Number(w.pending_amount || 0);
+      if (rec > m) m = rec;
+      if (pend > m) m = pend;
+    }
+    return m;
+  }, [wallets]);
+
+  if (!wallets.length) {
+    return (
+      <div className="py-12 text-center text-sm text-neutral-500">
+        No store wallet or bank accounts configured yet. Add one under Workspace → Wallets &amp; Accounts.
+      </div>
+    );
+  }
+
+  const slotW = plotW / wallets.length;
+  const barW = Math.min(26, Math.max(10, slotW * 0.28));
+  const hovered = hoverIdx != null ? wallets[hoverIdx] : null;
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap gap-4 text-xs text-neutral-400">
+        <span className="inline-flex items-center gap-2">
+          <span className="h-2.5 w-2.5 rounded-sm bg-emerald-400" /> Verified received
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#ff9900]" /> Pending approval
+        </span>
+      </div>
+
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-64 w-full overflow-visible select-none">
+        {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+          const y = pad.top + plotH * (1 - t);
+          return (
+            <g key={t}>
+              <line x1={pad.left} x2={W - pad.right} y1={y} y2={y} stroke="#222" strokeDasharray={t === 0 ? undefined : '3 3'} />
+              <text x={pad.left - 8} y={y + 4} textAnchor="end" className="fill-neutral-500 text-[10px]">
+                {compactAxis(maxVal * t)}
+              </text>
+            </g>
+          );
+        })}
+
+        {wallets.map((w, idx) => {
+          const cx = pad.left + slotW * (idx + 0.5);
+          const recVal = Number(w.received_amount || 0);
+          const pendVal = Number(w.pending_amount || 0);
+          const recH = (recVal / maxVal) * plotH;
+          const pendH = (pendVal / maxVal) * plotH;
+          const isHover = hoverIdx === idx;
+          const shortLbl = w.label.length > 14 ? `${w.label.slice(0, 13)}…` : w.label;
+          return (
+            <g
+              key={w.payment_account_id}
+              className="cursor-pointer"
+              onMouseEnter={() => setHoverIdx(idx)}
+              onMouseLeave={() => setHoverIdx(null)}
+              onClick={() => onSelectWallet?.(w)}
+            >
+              <rect
+                x={cx - slotW / 2 + 2}
+                y={pad.top}
+                width={Math.max(4, slotW - 4)}
+                height={plotH}
+                rx="6"
+                fill={isHover ? '#ffffff08' : 'transparent'}
+              />
+              <rect
+                x={cx - barW - 2}
+                y={pad.top + plotH - recH}
+                width={barW}
+                height={Math.max(recVal > 0 ? 3 : 0, recH)}
+                rx="4"
+                fill="#34d399"
+                opacity={isHover ? 1 : 0.88}
+              />
+              <rect
+                x={cx + 2}
+                y={pad.top + plotH - pendH}
+                width={barW}
+                height={Math.max(pendVal > 0 ? 3 : 0, pendH)}
+                rx="4"
+                fill="#ff9900"
+                opacity={isHover ? 1 : 0.82}
+              />
+              <text x={cx} y={H - 22} textAnchor="middle" className="fill-neutral-300 text-[10px] font-semibold">
+                {shortLbl}
+              </text>
+              <text x={cx} y={H - 8} textAnchor="middle" className="fill-neutral-500 text-[9px]">
+                {formatLabel(w.provider)}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+
+      {hovered && (
+        <div className="mt-2 grid gap-2 rounded-xl border border-neutral-800 bg-neutral-950 p-3 text-xs sm:grid-cols-4">
+          <div>
+            <p className="font-bold text-white">{hovered.label}</p>
+            <p className="text-[11px] text-neutral-500">{hovered.account_number || formatLabel(hovered.provider)}</p>
+          </div>
+          <div>
+            <span className="text-neutral-500">Verified: </span>
+            <strong className="text-emerald-300">{formatMoney(hovered.received_amount, currency)}</strong>
+            <span className="ml-1 text-neutral-500">({hovered.received_count})</span>
+          </div>
+          <div>
+            <span className="text-neutral-500">Pending approval: </span>
+            <strong className="text-saffron">{formatMoney(hovered.pending_amount, currency)}</strong>
+            <span className="ml-1 text-neutral-500">({hovered.pending_count})</span>
+          </div>
+          <div>
+            <span className="text-neutral-500">Verified share: </span>
+            <strong className="text-white">{hovered.share_pct}%</strong>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function WalletDistributionChart({ wallets = [], totalReceived = '0.0000', currency = 'PKR', onSelectWallet }) {
+  const [hoverIdx, setHoverIdx] = useState(null);
+  const size = 210;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = 74;
+  const strokeW = 28;
+  const circumference = 2 * Math.PI * r;
+
+  const slices = useMemo(() => {
+    const sum = wallets.reduce((acc, it) => acc + Number(it.received_amount || 0), 0);
+    if (sum <= 0) return [];
+    let offset = 0;
+    return wallets
+      .filter((it) => Number(it.received_amount || 0) > 0)
+      .map((it, idx) => {
+        const val = Number(it.received_amount || 0);
+        const len = (val / sum) * circumference;
+        const slice = {
+          ...it,
+          idx,
+          color: DOUGHNUT_COLORS[idx % DOUGHNUT_COLORS.length],
+          len,
+          offset,
+        };
+        offset += len;
+        return slice;
+      });
+  }, [wallets, circumference]);
+
+  const hovered = hoverIdx != null ? slices[hoverIdx] : null;
+
+  if (!slices.length) {
+    return (
+      <div className="py-12 text-center text-sm text-neutral-500">
+        No verified wallet receipts in this period yet. Approve pending wallet orders to populate distribution.
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid items-center gap-6 sm:grid-cols-[220px_1fr]">
+      <div className="relative mx-auto flex h-[210px] w-[210px] items-center justify-center">
+        <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90">
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke="#1b1b1b" strokeWidth={strokeW} />
+          {slices.map((s) => (
+            <circle
+              key={s.payment_account_id}
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill="none"
+              stroke={s.color}
+              strokeWidth={hoverIdx === s.idx ? strokeW + 5 : strokeW}
+              strokeDasharray={`${s.len} ${circumference}`}
+              strokeDashoffset={-s.offset}
+              className="cursor-pointer transition-all duration-150"
+              onMouseEnter={() => setHoverIdx(s.idx)}
+              onMouseLeave={() => setHoverIdx(null)}
+              onClick={() => onSelectWallet?.(s)}
+            />
+          ))}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+            {hovered ? hovered.label : 'Verified wallets'}
+          </span>
+          <span className="mt-1 text-sm font-extrabold text-white">
+            {formatMoney(hovered ? hovered.received_amount : totalReceived, currency)}
+          </span>
+          {hovered && <span className="mt-0.5 text-[11px] text-saffron">{hovered.share_pct}%</span>}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        {slices.map((s) => (
+          <button
+            key={s.payment_account_id}
+            type="button"
+            onMouseEnter={() => setHoverIdx(s.idx)}
+            onMouseLeave={() => setHoverIdx(null)}
+            onClick={() => onSelectWallet?.(s)}
+            className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-xs transition ${
+              hoverIdx === s.idx
+                ? 'border-saffron/60 bg-neutral-900'
+                : 'border-neutral-800 bg-neutral-950 hover:border-neutral-700'
+            }`}
+          >
+            <span className="flex items-center gap-2 font-semibold text-neutral-200">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
+              <span>{s.label}</span>
+              <span className="text-neutral-500">({s.received_count} verified)</span>
+            </span>
+            <span className="text-right">
+              <span className="font-bold text-white">{formatMoney(s.received_amount, currency)}</span>
+              <span className="ml-2 text-saffron">{s.share_pct}%</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

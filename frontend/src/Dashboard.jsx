@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from './api';
+import { api, fetchPresignedViews, uploadMedia } from './api';
 import OrdersPage from './OrdersPage';
 import ExpensesPage from './ExpensesPage';
 import TransactionsPage from './TransactionsPage';
 import DashboardsPage from './DashboardsPage';
-import { formatMoney } from './txUtils';
+import { WALLET_PROVIDERS, formatLabel, formatMoney } from './txUtils';
 
 const NAV = [
-  { group: 'WORKSPACE', items: [{ id: 'overview', label: 'Overview', icon: '⌂' }, { id: 'business', label: 'Business profile', icon: '▦' }, { id: 'branches', label: 'Branches', icon: '⌖' }, { id: 'members', label: 'Team & access', icon: '♙' }] },
-  { group: 'ANALYTICS', items: [{ id: 'dashboard-spendings', label: 'Spendings', icon: '◔' }, { id: 'dashboard-orders', label: 'Orders insights', icon: '▥' }, { id: 'dashboard-earnings', label: 'Earnings', icon: '◈' }] },
+  { group: 'WORKSPACE', items: [{ id: 'overview', label: 'Overview', icon: '⌂' }, { id: 'business', label: 'Business profile', icon: '▦' }, { id: 'branches', label: 'Branches', icon: '⌖' }, { id: 'payment-accounts', label: 'Wallets & accounts', icon: '▣' }, { id: 'members', label: 'Team & access', icon: '♙' }] },
+  { group: 'ANALYTICS', items: [{ id: 'dashboard-spendings', label: 'Spendings', icon: '◔' }, { id: 'dashboard-orders', label: 'Orders insights', icon: '▥' }, { id: 'dashboard-earnings', label: 'Earnings', icon: '◈' }, { id: 'dashboard-wallets', label: 'Wallets analytics', icon: '◩' }] },
   { group: 'OPERATIONS', items: [{ id: 'orders', label: 'Orders', icon: '🧾' }, { id: 'expenses', label: 'Expenses', icon: '💸' }, { id: 'transactions', label: 'Transactions', icon: '⇄' }] },
   { group: 'MANAGEMENT', items: [{ id: 'products', label: 'Products', icon: '▤' }, { id: 'categories', label: 'Categories', icon: '▧' }, { id: 'units', label: 'Units', icon: '◫' }, { id: 'stock-locations', label: 'Stock locations', icon: '⌗' }, { id: 'customers', label: 'Customers', icon: '♧' }, { id: 'suppliers', label: 'Suppliers', icon: '♜' }] },
   { group: 'ADMINISTRATION', items: [{ id: 'settings', label: 'Settings', icon: '⚙' }, { id: 'audit-logs', label: 'Activity log', icon: '≋' }] },
@@ -126,6 +126,9 @@ export default function Dashboard({ token, signOut }) {
   const [overviewSummary, setOverviewSummary] = useState({ orderCount: 0, salesTotal: 0, expenseCount: 0, expenseTotal: 0, productsCount: 0, customersCount: 0, lowStockCount: 0 });
   const [autoOpenCreate, setAutoOpenCreate] = useState(false);
   const [drillFilters, setDrillFilters] = useState(null);
+  const [productThumbs, setProductThumbs] = useState({});
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [productPreviewUrl, setProductPreviewUrl] = useState('');
 
   const request = useCallback((path, options = {}) => api(path, { ...options, token, businessId: options.businessId === null ? undefined : businessId }), [token, businessId]);
 
@@ -218,8 +221,18 @@ export default function Dashboard({ token, signOut }) {
         },
       });
       setRows(result.data || []);
+      if (page === 'products' && result.data?.length && token && businessId) {
+        const keys = result.data.map((r) => r.image_s3_key).filter(Boolean);
+        if (keys.length) {
+          fetchPresignedViews(keys, { token, businessId })
+            .then((urls) => setProductThumbs(urls))
+            .catch(() => {});
+        } else {
+          setProductThumbs({});
+        }
+      }
     } catch (e) { setError(e.message); setRows([]); } finally { setLoading(false); }
-  }, [businessId, config, page, request, search, includeInactive, lowStockOnly]);
+  }, [businessId, config, page, request, search, includeInactive, lowStockOnly, token]);
 
   useEffect(() => { if (config) loadRows(); }, [config, loadRows]);
 
@@ -238,10 +251,38 @@ export default function Dashboard({ token, signOut }) {
       if (x.key === 'location_type') return [x.key, 'SHOP_FLOOR'];
       return [x.key, ''];
     }));
+    setProductPreviewUrl('');
     setForm(defaults);
     setModal('create');
   };
-  const openEdit = (row) => { setForm({ ...row }); setDetail(row); setModal('edit'); };
+  const openEdit = (row) => {
+    setForm({ ...row });
+    setDetail(row);
+    setProductPreviewUrl(row.image_s3_key ? (productThumbs[row.image_s3_key] || '') : '');
+    setModal('edit');
+  };
+
+  const handleProductImageUpload = async (file) => {
+    if (!file) return;
+    setUploadingImage(true);
+    setError('');
+    try {
+      setProductPreviewUrl(URL.createObjectURL(file));
+      const uploaded = await uploadMedia({
+        file,
+        purpose: 'PRODUCT_IMAGE',
+        token,
+        businessId,
+      });
+      setForm((prev) => ({ ...prev, image_s3_key: uploaded.key }));
+      setNotice('Product image uploaded to S3.');
+    } catch (e) {
+      setProductPreviewUrl('');
+      setError(e.message);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
 
   const submitResource = async (e) => {
     e.preventDefault(); if (!config) return; setSaving(true); setError('');
@@ -252,10 +293,15 @@ export default function Dashboard({ token, signOut }) {
         if (v !== undefined && v !== '' && v !== null) payload[field.key] = field.type === 'number' ? Number(v) : v;
         else if (field.type === 'boolean' && v === false) payload[field.key] = false;
       }
+      if (page === 'products') {
+        if (form.image_s3_key) payload.image_s3_key = form.image_s3_key;
+        else if (modal === 'edit') payload.image_s3_key = null;
+      }
       if (modal === 'edit' && page === 'units') { delete payload.code; delete payload.decimal_places; }
       if (modal === 'edit' && page === 'products') { delete payload.current_stock; }
       await request(config.path + (modal === 'edit' ? `/${detail.id}` : ''), { method: modal === 'edit' ? 'PATCH' : 'POST', body: payload });
-      setModal(null); setDetail(null); setNotice(modal === 'edit' ? 'Changes saved successfully.' : `${config.singular} created successfully.`);
+      setModal(null); setDetail(null); setProductPreviewUrl('');
+      setNotice(modal === 'edit' ? 'Changes saved successfully.' : `${config.singular} created successfully.`);
       await Promise.all([loadRows(), loadBusinessInfo()]);
     } catch (e) { setError(e.message); } finally { setSaving(false); }
   };
@@ -306,6 +352,7 @@ export default function Dashboard({ token, signOut }) {
 
   const canManageExpenses = ['OWNER', 'MANAGER'].includes(business?.my_role);
   const canWriteOrders = ['OWNER', 'MANAGER', 'CASHIER'].includes(business?.my_role);
+  const canViewWallets = canManageExpenses || Boolean(business?.my_can_approve_payments);
 
   const stats = useMemo(() => [
     { label: 'Active orders', value: String(overviewSummary.orderCount), sub: `${formatMoney(overviewSummary.salesTotal, business?.default_currency)} sales`, icon: '🧾' },
@@ -333,8 +380,16 @@ export default function Dashboard({ token, signOut }) {
   };
   const visibleNav = useMemo(() => NAV.map((g) => ({
     ...g,
-    items: g.items.filter((i) => !((i.id === 'expenses' || i.id === 'dashboard-spendings' || i.id === 'dashboard-earnings') && business?.my_role && !canManageExpenses)),
-  })), [business?.my_role, canManageExpenses]);
+    items: g.items.filter((i) => {
+      if ((i.id === 'expenses' || i.id === 'dashboard-spendings' || i.id === 'dashboard-earnings') && business?.my_role && !canManageExpenses) {
+        return false;
+      }
+      if (i.id === 'dashboard-wallets' && business?.my_role && !canViewWallets) {
+        return false;
+      }
+      return true;
+    }),
+  })), [business?.my_role, canManageExpenses, canViewWallets]);
 
   const displayColumns = config?.columns || [];
   const canCreateResource = useMemo(() => {
@@ -423,16 +478,18 @@ export default function Dashboard({ token, signOut }) {
 
                 <div className="mt-6 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
                   <section className="panel p-5">
-                    <div className="flex items-center justify-between"><div><h2 className="font-bold">Workspace modules</h2><p className="mt-1 text-xs text-neutral-500">Available Phase 05 analytics, operations, stock &amp; master data</p></div><span className="rounded-full bg-[#251a0b] px-3 py-1 text-xs font-semibold text-saffron">Phase 05</span></div>
+                    <div className="flex items-center justify-between"><div><h2 className="font-bold">Workspace modules</h2><p className="mt-1 text-xs text-neutral-500">Available Phase 06 analytics, S3 media, wallets &amp; master data</p></div><span className="rounded-full bg-[#251a0b] px-3 py-1 text-xs font-semibold text-saffron">Phase 06</span></div>
                     <div className="mt-5 grid gap-2 sm:grid-cols-2">
                       {[
                         ...(canManageExpenses ? [['Earnings dashboard', 'dashboard-earnings', 'Sales vs cost vs expenses and estimated operating earnings']] : []),
                         ...(canManageExpenses ? [['Spendings dashboard', 'dashboard-spendings', 'Daily spend line and category doughnut breakdown']] : []),
+                        ...(canViewWallets ? [['Wallets analytics', 'dashboard-wallets', 'Wallet receipts bar chart, distribution graph, and pending proof approvals']] : []),
                         ['Orders insights', 'dashboard-orders', 'Daily order volume, value, and status distribution'],
-                        ['Orders (SALE)', 'orders', 'Create orders with item/cost snapshots and status actions'],
+                        ['Wallets & accounts', 'payment-accounts', 'Configure store wallets/bank accounts and payment focal persons'],
+                        ['Orders (SALE)', 'orders', 'Create orders with payment screenshot verification & stock safety'],
                         ...(canManageExpenses ? [['Expenses (EXPENSE)', 'expenses', 'Record business spend by fixed category']] : []),
                         ['Transactions', 'transactions', 'Unified sales & expense ledger with date filters'],
-                        ['Products', 'products', 'Product catalogue, stock levels and price history'],
+                        ['Products', 'products', 'Product catalogue, S3 images, stock levels and price history'],
                         ['Activity log', 'audit-logs', 'Append-only audit trail of all business writes'],
                       ].map(([title, id, desc]) => (
                         <button type="button" key={id} onClick={() => navTo(id)} className="rounded-xl border border-neutral-800 bg-neutral-950 p-4 text-left transition hover:border-saffron/50">
@@ -458,18 +515,21 @@ export default function Dashboard({ token, signOut }) {
             {page.startsWith('dashboard-') && (
               <DashboardsPage
                 request={request}
+                token={token}
                 business={business}
                 activeTab={page.replace('dashboard-', '')}
                 onTabChange={(tab) => navTo(`dashboard-${tab}`)}
                 onDrillDown={drillDown}
                 onOpenProducts={() => navTo('products')}
                 onError={setError}
+                onNotice={setNotice}
               />
             )}
 
             {page === 'orders' && (
               <OrdersPage
                 request={request}
+                token={token}
                 business={business}
                 settings={settings}
                 onError={setError}
@@ -484,6 +544,7 @@ export default function Dashboard({ token, signOut }) {
             {page === 'expenses' && (
               <ExpensesPage
                 request={request}
+                token={token}
                 business={business}
                 onError={setError}
                 onNotice={setNotice}
@@ -496,6 +557,7 @@ export default function Dashboard({ token, signOut }) {
             {page === 'transactions' && (
               <TransactionsPage
                 request={request}
+                token={token}
                 business={business}
                 onError={setError}
                 initialFilters={drillFilters}
@@ -527,6 +589,21 @@ export default function Dashboard({ token, signOut }) {
                           {rows.map((row) => (
                             <tr key={row.id}>
                               {displayColumns.map((c) => {
+                                if (page === 'products' && c === 'name') {
+                                  const thumbUrl = row.image_s3_key ? productThumbs[row.image_s3_key] : null;
+                                  return (
+                                    <td key={c}>
+                                      <div className="flex items-center gap-3">
+                                        {thumbUrl ? (
+                                          <img src={thumbUrl} alt={row.name} className="h-9 w-9 shrink-0 rounded-lg border border-neutral-800 object-cover" />
+                                        ) : (
+                                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-neutral-800 bg-neutral-950 text-xs text-neutral-600">▤</span>
+                                        )}
+                                        <span className="font-semibold text-white">{row.name}</span>
+                                      </div>
+                                    </td>
+                                  );
+                                }
                                 if (page === 'products' && c === 'current_stock') {
                                   const unit = lookups.unitsById?.[row.unit_id];
                                   if (!row.track_inventory) return <td key={c}><span className="text-xs text-neutral-500">Not tracked</span></td>;
@@ -592,7 +669,18 @@ export default function Dashboard({ token, signOut }) {
               </section>
             )}
 
-            {page === 'members' && <Members request={request} role={business?.my_role} branches={lookups.branches} onError={setError} onNotice={setNotice} />}
+            {page === 'payment-accounts' && (
+              <PaymentAccountsPage
+                request={request}
+                business={business}
+                settings={settings}
+                onRefreshBusiness={loadBusinessInfo}
+                onError={setError}
+                onNotice={setNotice}
+              />
+            )}
+
+            {page === 'members' && <Members request={request} role={business?.my_role} settings={settings} branches={lookups.branches} onRefreshBusiness={loadBusinessInfo} onError={setError} onNotice={setNotice} />}
 
             {page === 'settings' && (
               <SettingsPage
@@ -617,7 +705,51 @@ export default function Dashboard({ token, signOut }) {
                 <Field field={field} value={form[field.key]} lookups={lookups} onChange={(k, v) => setForm({ ...form, [k]: v })} />
               </div>
             ))}
-            <div className="mt-2 flex justify-end gap-2 sm:col-span-2"><button type="button" className="btn-secondary" onClick={() => setModal(null)}>Cancel</button><button className="btn" disabled={saving}>{saving ? 'Saving…' : modal === 'edit' ? 'Save changes' : 'Create record'}</button></div>
+            {page === 'products' && (
+              <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="field-label">Product image (optional · stored privately in S3)</span>
+                    <p className="text-xs text-neutral-500">PNG, JPEG, or WebP up to 10 MB.</p>
+                  </div>
+                  {form.image_s3_key && (
+                    <button
+                      type="button"
+                      className="text-xs text-red-400 hover:underline"
+                      onClick={() => { setForm((prev) => ({ ...prev, image_s3_key: '' })); setProductPreviewUrl(''); }}
+                    >
+                      Remove image
+                    </button>
+                  )}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  {(productPreviewUrl || (form.image_s3_key && productThumbs[form.image_s3_key])) && (
+                    <img
+                      src={productPreviewUrl || productThumbs[form.image_s3_key]}
+                      alt="Product preview"
+                      className="h-16 w-16 rounded-lg border border-neutral-800 object-cover"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={uploadingImage}
+                      className="block w-full text-xs text-neutral-300 file:mr-3 file:rounded-lg file:border file:border-neutral-700 file:bg-neutral-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-saffron hover:file:border-saffron"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleProductImageUpload(f);
+                      }}
+                    />
+                    {uploadingImage && <p className="text-xs text-saffron">Uploading product image…</p>}
+                    {form.image_s3_key && (
+                      <p className="truncate font-mono text-[11px] text-neutral-500">{form.image_s3_key}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="mt-2 flex justify-end gap-2 sm:col-span-2"><button type="button" className="btn-secondary" onClick={() => setModal(null)}>Cancel</button><button className="btn" disabled={saving || uploadingImage}>{saving ? 'Saving…' : modal === 'edit' ? 'Save changes' : 'Create record'}</button></div>
           </form>
         </Modal>
       ) : null}
@@ -802,13 +934,304 @@ function SettingsPage({ business, settings, request, onSaved, onError }) {
   );
 }
 
-function Members({ request, role, branches = [], onError, onNotice }) {
+function PaymentAccountsPage({ request, business, onRefreshBusiness, onError, onNotice }) {
+  const isOwner = business?.my_role === 'OWNER';
+  const [accounts, setAccounts] = useState([]);
+  const [focals, setFocals] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState('');
+  const [form, setForm] = useState({
+    label: '',
+    provider: 'JAZZCASH',
+    account_title: '',
+    account_number: '',
+    instructions: '',
+    is_active: true,
+  });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [accRes, focRes] = await Promise.all([
+        request('business/payment-accounts'),
+        request('business/payment-focals'),
+      ]);
+      setAccounts(accRes.data || []);
+      const focalList = Array.isArray(focRes.data?.focal_users)
+        ? focRes.data.focal_users
+        : Array.isArray(focRes.data)
+          ? focRes.data
+          : [];
+      setFocals(focalList);
+    } catch (e) {
+      onError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [request, onError]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const resetForm = () => {
+    setEditingId('');
+    setForm({
+      label: '',
+      provider: 'JAZZCASH',
+      account_title: '',
+      account_number: '',
+      instructions: '',
+      is_active: true,
+    });
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    onError('');
+    try {
+      const body = {
+        label: form.label.trim(),
+        provider: form.provider,
+        account_title: form.account_title.trim(),
+        account_number: form.account_number.trim(),
+        ...(form.instructions.trim() ? { instructions: form.instructions.trim() } : { instructions: null }),
+        is_active: Boolean(form.is_active),
+      };
+      if (editingId) {
+        await request(`business/payment-accounts/${editingId}`, { method: 'PATCH', body });
+        onNotice('Wallet account updated.');
+      } else {
+        await request('business/payment-accounts', { method: 'POST', body });
+        onNotice('Wallet / bank account added.');
+      }
+      resetForm();
+      await Promise.all([load(), onRefreshBusiness?.()]);
+    } catch (err) {
+      onError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleActive = async (acc) => {
+    onError('');
+    try {
+      await request(`business/payment-accounts/${acc.id}`, {
+        method: 'PATCH',
+        body: { is_active: !(acc.is_active !== false) },
+      });
+      onNotice(`Account ${acc.label} ${acc.is_active !== false ? 'deactivated' : 'activated'}.`);
+      await Promise.all([load(), onRefreshBusiness?.()]);
+    } catch (err) {
+      onError(err.message);
+    }
+  };
+
+  return (
+    <section className="space-y-6">
+      <div>
+        <p className="text-xs font-bold uppercase tracking-[.18em] text-saffron">Workspace · Phase 06</p>
+        <h1 className="mt-1 text-3xl font-extrabold">Wallets &amp; payment accounts</h1>
+        <p className="mt-2 text-sm text-neutral-500">
+          Add store wallet or bank numbers that customers pay into. Orders paid digitally require selecting one of these accounts plus a payment screenshot and wait for Owner or Focal Person verification.
+        </p>
+      </div>
+
+      {isOwner && (
+        <form onSubmit={submit} className="panel grid gap-4 p-5 sm:grid-cols-2">
+          <div className="flex items-center justify-between sm:col-span-2">
+            <h2 className="text-sm font-bold text-neutral-200">
+              {editingId ? 'Edit store payment account' : 'Add store payment account'}
+            </h2>
+            {editingId && (
+              <button type="button" className="text-xs text-neutral-400 hover:text-white" onClick={resetForm}>
+                Cancel edit
+              </button>
+            )}
+          </div>
+          <label>
+            <span className="field-label">Account label *</span>
+            <input
+              required
+              minLength={2}
+              maxLength={80}
+              className="field"
+              placeholder="e.g. Main JazzCash Counter 1"
+              value={form.label}
+              onChange={(e) => setForm({ ...form, label: e.target.value })}
+            />
+          </label>
+          <label>
+            <span className="field-label">Provider *</span>
+            <select
+              className="field"
+              value={form.provider}
+              onChange={(e) => setForm({ ...form, provider: e.target.value })}
+            >
+              {WALLET_PROVIDERS.map((p) => <option key={p} value={p}>{formatLabel(p)}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className="field-label">Account title *</span>
+            <input
+              required
+              minLength={2}
+              maxLength={120}
+              className="field"
+              placeholder="e.g. Khan Traders Pvt Ltd"
+              value={form.account_title}
+              onChange={(e) => setForm({ ...form, account_title: e.target.value })}
+            />
+          </label>
+          <label>
+            <span className="field-label">Account number / IBAN / Till ID *</span>
+            <input
+              required
+              minLength={4}
+              maxLength={64}
+              className="field"
+              placeholder="e.g. 0300-1234567"
+              value={form.account_number}
+              onChange={(e) => setForm({ ...form, account_number: e.target.value })}
+            />
+          </label>
+          <label className="sm:col-span-2">
+            <span className="field-label">Customer payment instructions (optional)</span>
+            <input
+              maxLength={300}
+              className="field"
+              placeholder="e.g. Send screenshot on POS before leaving counter"
+              value={form.instructions}
+              onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+            />
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+            <label className="flex items-center gap-2 text-xs text-neutral-300">
+              <input
+                type="checkbox"
+                checked={form.is_active}
+                onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
+                className="h-4 w-4 accent-[#ff9900]"
+              />
+              Account active for new orders
+            </label>
+            <button className="btn" disabled={saving}>
+              {saving ? 'Saving…' : editingId ? 'Save account changes' : '＋ Add wallet account'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="panel overflow-hidden">
+        <div className="border-b border-neutral-800 px-5 py-4">
+          <h2 className="font-bold">Configured receiving accounts ({accounts.length})</h2>
+        </div>
+        {loading ? (
+          <p className="p-8 text-center text-sm text-neutral-500">Loading payment accounts…</p>
+        ) : accounts.length === 0 ? (
+          <p className="p-8 text-center text-sm text-neutral-500">
+            No store wallet or bank accounts added yet.
+          </p>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Label</th>
+                  <th>Provider</th>
+                  <th>Account title</th>
+                  <th>Number / IBAN</th>
+                  <th>Status</th>
+                  {isOwner && <th>Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.map((acc) => (
+                  <tr key={acc.id}>
+                    <td>
+                      <div className="font-semibold text-white">{acc.label}</div>
+                      {acc.instructions && <div className="text-xs text-neutral-500">{acc.instructions}</div>}
+                    </td>
+                    <td>{formatLabel(acc.provider)}</td>
+                    <td>{acc.account_title}</td>
+                    <td className="font-mono text-xs text-saffron">{acc.account_number}</td>
+                    <td>
+                      <span className={acc.is_active !== false ? 'text-emerald-400' : 'text-neutral-500'}>
+                        {acc.is_active !== false ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    {isOwner && (
+                      <td>
+                        <div className="flex gap-3">
+                          <button
+                            type="button"
+                            className="text-xs font-semibold text-saffron hover:underline"
+                            onClick={() => {
+                              setEditingId(acc.id);
+                              setForm({
+                                label: acc.label,
+                                provider: acc.provider,
+                                account_title: acc.account_title,
+                                account_number: acc.account_number,
+                                instructions: acc.instructions || '',
+                                is_active: acc.is_active !== false,
+                              });
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="text-xs text-neutral-400 hover:text-white"
+                            onClick={() => toggleActive(acc)}
+                          >
+                            {acc.is_active !== false ? 'Deactivate' : 'Activate'}
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="panel p-5">
+        <h2 className="font-bold">Authorized payment approvers</h2>
+        <p className="mt-1 text-xs text-neutral-500">
+          The Business Owner can always verify payments. Owners can also designate specific Focal Persons under Team &amp; Access.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <span className="rounded-full border border-saffron/50 bg-[#251a0b] px-3 py-1 text-xs font-semibold text-saffron">
+            Business Owner (Always authorized)
+          </span>
+          {focals.map((fMem) => (
+            <span key={fMem.user_id} className="rounded-full border border-emerald-900/70 bg-emerald-950/30 px-3 py-1 text-xs font-semibold text-emerald-300">
+              Focal: {fMem.full_name} ({fMem.role_code})
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Members({ request, role, settings, branches = [], onRefreshBusiness, onError, onNotice }) {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState('');
   const [roleCode, setRoleCode] = useState('STAFF');
   const [branchId, setBranchId] = useState('');
   const [saving, setSaving] = useState(false);
+  const [savingFocal, setSavingFocal] = useState(false);
+
+  const focalIds = useMemo(
+    () => (Array.isArray(settings?.preferences?.payment_focal_user_ids) ? settings.preferences.payment_focal_user_ids : []),
+    [settings]
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -824,12 +1247,38 @@ function Members({ request, role, branches = [], onError, onNotice }) {
     } catch (e) { onError(e.message); } finally { setSaving(false); }
   };
   const update = async (m, patch) => {
-    try { await request(`business/members/${m.id}`, { method: 'PATCH', body: patch }); onNotice('Membership updated.'); await load(); } catch (e) { onError(e.message); }
+    try {
+      await request(`business/members/${m.id}`, { method: 'PATCH', body: patch });
+      onNotice('Membership updated.');
+      await Promise.all([load(), onRefreshBusiness?.()]);
+    } catch (e) { onError(e.message); }
+  };
+
+  const toggleFocal = async (m) => {
+    setSavingFocal(true);
+    onError('');
+    try {
+      const uid = m.user_id;
+      const next = focalIds.includes(uid)
+        ? focalIds.filter((id) => id !== uid)
+        : [...focalIds, uid];
+      await request('business/payment-focals', { method: 'PUT', body: { user_ids: next } });
+      onNotice(
+        focalIds.includes(uid)
+          ? `${m.full_name} removed from payment focal persons.`
+          : `${m.full_name} designated as payment focal person.`
+      );
+      await onRefreshBusiness?.();
+    } catch (e) {
+      onError(e.message);
+    } finally {
+      setSavingFocal(false);
+    }
   };
 
   return (
     <section>
-      <div className="mb-5"><p className="text-xs font-bold uppercase tracking-[.18em] text-saffron">Workspace</p><h1 className="mt-1 text-3xl font-extrabold">Team &amp; access</h1><p className="mt-2 text-sm text-neutral-500">Invite existing Karobar accounts and manage their business roles.</p></div>
+      <div className="mb-5"><p className="text-xs font-bold uppercase tracking-[.18em] text-saffron">Workspace</p><h1 className="mt-1 text-3xl font-extrabold">Team &amp; access</h1><p className="mt-2 text-sm text-neutral-500">Invite existing Karobar accounts, assign roles, and designate Payment Focal Persons who can approve digital/wallet orders.</p></div>
       {role === 'OWNER' && (
         <form onSubmit={add} className="panel mb-5 flex flex-wrap items-end gap-3 p-4">
           <label className="min-w-[220px] flex-1"><span className="field-label">Registered user email</span><input className="field" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="person@example.com" /></label>
@@ -843,17 +1292,41 @@ function Members({ request, role, branches = [], onError, onNotice }) {
         {loading ? <p className="p-8 text-center text-sm text-neutral-500">Loading team…</p> : (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Payment Approver</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>
-                {members.map((m) => (
-                  <tr key={m.id}>
-                    <td className="font-semibold text-white">{m.full_name}</td>
-                    <td>{m.email}</td>
-                    <td>{role === 'OWNER' && m.role_code !== 'OWNER' ? <select className="rounded-lg border border-neutral-800 bg-neutral-950 p-2 text-xs" value={m.role_code} onChange={(e) => update(m, { role_code: e.target.value })}>{['MANAGER', 'CASHIER', 'STAFF'].map((v) => <option key={v}>{v}</option>)}</select> : m.role_code}</td>
-                    <td>{m.status}</td>
-                    <td>{role === 'OWNER' && m.role_code !== 'OWNER' && m.status !== 'REMOVED' ? <button type="button" className="text-xs text-red-400 hover:underline" onClick={() => update(m, { status: 'REMOVED' })}>Remove</button> : <span className="text-xs text-neutral-600">—</span>}</td>
-                  </tr>
-                ))}
+                {members.map((m) => {
+                  const isOwnerRow = m.role_code === 'OWNER';
+                  const isFocal = focalIds.includes(m.user_id);
+                  return (
+                    <tr key={m.id}>
+                      <td className="font-semibold text-white">{m.full_name}</td>
+                      <td>{m.email}</td>
+                      <td>{role === 'OWNER' && !isOwnerRow ? <select className="rounded-lg border border-neutral-800 bg-neutral-950 p-2 text-xs" value={m.role_code} onChange={(e) => update(m, { role_code: e.target.value })}>{['MANAGER', 'CASHIER', 'STAFF'].map((v) => <option key={v}>{v}</option>)}</select> : m.role_code}</td>
+                      <td>
+                        {isOwnerRow ? (
+                          <span className="rounded-full border border-saffron/50 bg-[#251a0b] px-2.5 py-0.5 text-[11px] font-semibold text-saffron">Owner (Auto)</span>
+                        ) : m.status === 'ACTIVE' && role === 'OWNER' ? (
+                          <button
+                            type="button"
+                            disabled={savingFocal}
+                            onClick={() => toggleFocal(m)}
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                              isFocal
+                                ? 'border-emerald-800 bg-emerald-950/40 text-emerald-300 hover:border-red-700'
+                                : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:border-saffron/60 hover:text-white'
+                            }`}
+                          >
+                            {isFocal ? '✓ Focal Person' : 'Set Focal'}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-neutral-400">{isFocal ? 'Focal Person' : '—'}</span>
+                        )}
+                      </td>
+                      <td>{m.status}</td>
+                      <td>{role === 'OWNER' && !isOwnerRow && m.status !== 'REMOVED' ? <button type="button" className="text-xs text-red-400 hover:underline" onClick={() => update(m, { status: 'REMOVED' })}>Remove</button> : <span className="text-xs text-neutral-600">—</span>}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

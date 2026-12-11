@@ -1,8 +1,30 @@
+import { useEffect, useState } from 'react';
+import { fetchPresignedView } from './api';
 import { formatDateTime, formatLabel, formatMoney, statusBadgeClass } from './txUtils';
 
-export default function TransactionDetailModal({ tx, currency = 'PKR', onClose, actions = null }) {
+export default function TransactionDetailModal({ tx, currency = 'PKR', token = null, businessId = null, onClose, actions = null }) {
+  const [proofUrl, setProofUrl] = useState(null);
+  const [proofLoading, setProofLoading] = useState(false);
+  const [proofErr, setProofErr] = useState('');
+
+  const mediaKey = tx?.type === 'SALE' ? tx?.payment_proof_s3_key : tx?.receipt_s3_key;
+
+  useEffect(() => {
+    let cancelled = false;
+    setProofUrl(null);
+    setProofErr('');
+    if (!mediaKey || !token || !businessId) return undefined;
+    setProofLoading(true);
+    fetchPresignedView(mediaKey, { token, businessId })
+      .then((url) => { if (!cancelled) setProofUrl(url); })
+      .catch((e) => { if (!cancelled) setProofErr(e.message || 'Could not load image'); })
+      .finally(() => { if (!cancelled) setProofLoading(false); });
+    return () => { cancelled = true; };
+  }, [mediaKey, token, businessId]);
+
   if (!tx) return null;
   const isSale = tx.type === 'SALE';
+  const showApprovalBadge = isSale && tx.payment_approval_status && tx.payment_approval_status !== 'NOT_REQUIRED';
 
   return (
     <div
@@ -40,6 +62,11 @@ export default function TransactionDetailModal({ tx, currency = 'PKR', onClose, 
           {tx.payment_method && (
             <span className="rounded-full border border-neutral-800 bg-neutral-950 px-3 py-1 text-xs text-neutral-300">
               {formatLabel(tx.payment_method)}
+            </span>
+          )}
+          {showApprovalBadge && (
+            <span className={`rounded-full border px-3 py-1 text-xs font-bold ${statusBadgeClass(tx.payment_approval_status)}`}>
+              Verification: {formatLabel(tx.payment_approval_status)}
             </span>
           )}
           {isSale && tx.has_incomplete_cost && (
@@ -130,6 +157,70 @@ export default function TransactionDetailModal({ tx, currency = 'PKR', onClose, 
                 {tx.description}
               </div>
             )}
+
+            {(tx.payment_account_id || tx.payment_proof_s3_key || showApprovalBadge) && (
+              <div className="mt-4 grid gap-4 rounded-xl border border-neutral-800 bg-neutral-950 p-4 sm:grid-cols-[1.2fr_1fr]">
+                <div className="space-y-2.5 text-sm">
+                  <p className="text-[11px] font-bold uppercase tracking-[.16em] text-saffron">
+                    Wallet & Payment Verification
+                  </p>
+                  <div>
+                    <span className="text-xs text-neutral-500">Receiving account: </span>
+                    <span className="font-semibold text-white">
+                      {tx.payment_account_label || tx.payment_account_id || '—'}
+                    </span>
+                    {tx.payment_account_provider && (
+                      <span className="ml-2 rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[10px] text-neutral-300">
+                        {formatLabel(tx.payment_account_provider)}
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-xs text-neutral-500">Approval status: </span>
+                    <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusBadgeClass(tx.payment_approval_status)}`}>
+                      {formatLabel(tx.payment_approval_status)}
+                    </span>
+                  </div>
+                  {tx.payment_approved_at && (
+                    <div className="text-xs text-neutral-400">
+                      Reviewed by <span className="text-neutral-200">{tx.payment_approved_by_name || 'Authorized approver'}</span> on {formatDateTime(tx.payment_approved_at)}
+                    </div>
+                  )}
+                  {tx.payment_approval_note && (
+                    <div className="rounded-lg border border-neutral-800 bg-neutral-900/70 px-3 py-2 text-xs text-neutral-300">
+                      Note: {tx.payment_approval_note}
+                    </div>
+                  )}
+                  {tx.payment_approval_status === 'PENDING_APPROVAL' && (
+                    <p className="text-xs text-amber-300/90">
+                      Payment is not counted toward verified revenue until approved by the Owner or a Focal Person.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-col items-center justify-center rounded-xl border border-neutral-800 bg-[#080808] p-2">
+                  {proofLoading && <p className="text-xs text-neutral-500">Loading payment screenshot...</p>}
+                  {proofErr && <p className="text-xs text-red-400">{proofErr}</p>}
+                  {!proofLoading && !proofErr && proofUrl && (
+                    <a href={proofUrl} target="_blank" rel="noreferrer" className="group block w-full text-center">
+                      <img
+                        src={proofUrl}
+                        alt="Payment screenshot proof"
+                        className="mx-auto max-h-48 rounded-lg object-contain transition group-hover:opacity-90"
+                      />
+                      <span className="mt-1.5 inline-block text-[11px] text-saffron underline">
+                        Open full screenshot
+                      </span>
+                    </a>
+                  )}
+                  {!proofLoading && !proofErr && !proofUrl && (
+                    <p className="text-xs text-neutral-500">
+                      {tx.payment_proof_s3_key ? 'Screenshot preview unavailable' : 'No payment screenshot attached'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </>
         ) : (
           <div className="grid gap-4 rounded-xl border border-neutral-800 bg-neutral-950 p-4 sm:grid-cols-2">
@@ -146,9 +237,17 @@ export default function TransactionDetailModal({ tx, currency = 'PKR', onClose, 
               <p className="mt-1 text-sm text-neutral-200">{tx.description}</p>
             </div>
             {tx.receipt_s3_key && (
-              <div className="sm:col-span-2">
-                <p className="text-[11px] uppercase tracking-wider text-neutral-500">Receipt key</p>
-                <p className="mt-1 truncate font-mono text-xs text-neutral-400">{tx.receipt_s3_key}</p>
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-[11px] uppercase tracking-wider text-neutral-500">Expense receipt</p>
+                {proofLoading && <p className="text-xs text-neutral-500">Loading receipt image...</p>}
+                {proofErr && <p className="text-xs text-red-400">{proofErr}</p>}
+                {!proofLoading && !proofErr && proofUrl && (
+                  <a href={proofUrl} target="_blank" rel="noreferrer" className="inline-block">
+                    <img src={proofUrl} alt="Expense receipt" className="max-h-48 rounded-lg border border-neutral-800 object-contain" />
+                    <span className="mt-1 block text-[11px] text-saffron underline">Open full receipt</span>
+                  </a>
+                )}
+                <p className="truncate font-mono text-xs text-neutral-400">{tx.receipt_s3_key}</p>
               </div>
             )}
           </div>

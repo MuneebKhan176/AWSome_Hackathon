@@ -218,4 +218,41 @@ test('Phase 03 business_transactions (orders + expenses)', { skip: !enabled && '
     // Other tenant cannot read business transactions
     assert.equal((await call(tokenOtherBiz, 'GET', `/orders/${createdOrder.id}`, undefined, bizOther.id)).status, 404);
   });
+
+  await t.test('Phase 06 store wallet accounts, pending wallet orders, focal approvals, and wallet analytics', async () => {
+    const accRes = await call(tokenOwner, 'POST', '/business/payment-accounts', {
+      label: 'Primary JazzCash',
+      provider: 'JAZZCASH',
+      account_title: 'Karobar Store',
+      account_number: '0300-5556667',
+    }, biz.id);
+    assert.equal(accRes.status, 201);
+    const accId = accRes.body.data.id;
+
+    const proofKey = `businesses/${biz.id}/payment-proofs/202612/${randomUUID()}.png`;
+    const ordRes = await call(tokenCashier, 'POST', '/orders', {
+      items: [{ product_id: prodRice.id, quantity: '1.000' }],
+      payment_method: 'MOBILE_WALLET',
+      payment_account_id: accId,
+      payment_proof_s3_key: proofKey,
+    }, biz.id, { 'Idempotency-Key': 'wallet-db-1' });
+    assert.equal(ordRes.status, 201);
+    assert.equal(ordRes.body.data.transaction_status, 'PENDING');
+    assert.equal(ordRes.body.data.payment_status, 'UNPAID');
+    assert.equal(ordRes.body.data.payment_approval_status, 'PENDING_APPROVAL');
+
+    // Non-focal cashier cannot approve
+    assert.equal((await call(tokenCashier, 'POST', `/orders/${ordRes.body.data.id}/approve-payment`, {}, biz.id)).status, 403);
+
+    // Owner approves -> becomes COMPLETED + PAID + APPROVED
+    const approved = await call(tokenOwner, 'POST', `/orders/${ordRes.body.data.id}/approve-payment`, { note: 'Verified' }, biz.id);
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.data.transaction_status, 'COMPLETED');
+    assert.equal(approved.body.data.payment_status, 'PAID');
+    assert.equal(approved.body.data.payment_approval_status, 'APPROVED');
+
+    const wallets = await call(tokenOwner, 'GET', '/dashboards/wallets', undefined, biz.id);
+    assert.equal(wallets.status, 200);
+    assert.ok(Number(wallets.body.data.kpis.total_wallet_received.current) > 0);
+  });
 });

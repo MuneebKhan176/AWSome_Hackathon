@@ -98,6 +98,23 @@ router.patch('/:id', requireRole('OWNER'), async (req, res) => {
         WHERE business_id = $1 AND id = $2 RETURNING *`,
       [req.ctx.businessId, id, ...Object.values(v)]
     )).rows[0];
+    if (after.status !== 'ACTIVE') {
+      const settings = (await c.query(
+        'SELECT preferences FROM business_settings WHERE business_id = $1 FOR UPDATE',
+        [req.ctx.businessId]
+      )).rows[0];
+      const focals = settings?.preferences?.payment_focal_user_ids;
+      if (Array.isArray(focals) && focals.includes(after.user_id)) {
+        const nextPrefs = {
+          ...settings.preferences,
+          payment_focal_user_ids: focals.filter((uid) => uid !== after.user_id),
+        };
+        await c.query(
+          'UPDATE business_settings SET preferences = $2 WHERE business_id = $1',
+          [req.ctx.businessId, JSON.stringify(nextPrefs)]
+        );
+      }
+    }
     await writeAudit(c, req.ctx, { action: 'membership.updated', entityType: 'membership', entityId: id, before, after });
     return (await c.query(`${SELECT_MEMBER} WHERE m.business_id = $1 AND m.id = $2`, [req.ctx.businessId, id])).rows[0];
   });

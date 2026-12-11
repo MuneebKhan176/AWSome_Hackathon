@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarSeriesChart, DoughnutChart, LineSeriesChart, MultiLineAreaChart } from './DashboardCharts';
+import { fetchPresignedViews } from './api';
+import {
+  BarSeriesChart,
+  DoughnutChart,
+  LineSeriesChart,
+  MultiLineAreaChart,
+  WalletDistributionChart,
+  WalletReceiptsBarChart,
+} from './DashboardCharts';
 import {
   EXPENSE_CATEGORIES,
   EXPENSE_PAYMENT_STATUSES,
   SALE_PAYMENT_STATUSES,
+  WALLET_PROVIDERS,
+  formatDateTime,
   formatLabel,
   formatMoney,
   todayInputDate,
@@ -59,14 +69,19 @@ function KpiCard({ label, value, comparison, currency, sub = null, badge = null,
   );
 }
 
-export default function DashboardsPage({ request, business, activeTab, onTabChange, onDrillDown, onOpenProducts, onError }) {
+export default function DashboardsPage({ request, token = null, business, activeTab, onTabChange, onDrillDown, onOpenProducts, onError, onNotice }) {
   const role = business?.my_role;
   const canViewFinance = ['OWNER', 'MANAGER'].includes(role);
+  const canViewWallets = canViewFinance || Boolean(business?.my_can_approve_payments);
   const branchRestricted = business?.my_branch_id;
   const currency = business?.default_currency || 'PKR';
   const tz = business?.timezone || 'Asia/Karachi';
 
-  const effectiveTab = (!canViewFinance && activeTab !== 'orders') ? 'orders' : activeTab;
+  const effectiveTab = (activeTab === 'wallets' && canViewWallets)
+    ? 'wallets'
+    : (!canViewFinance && activeTab !== 'orders')
+      ? (canViewWallets ? 'wallets' : 'orders')
+      : activeTab;
 
   const today = todayInputDate(tz);
   const [fromDate, setFromDate] = useState(() => addDaysYmd(today, -29));
@@ -84,6 +99,12 @@ export default function DashboardsPage({ request, business, activeTab, onTabChan
 
   const [earningsScope, setEarningsScope] = useState('COMPLETED');
   const [earningsCategory, setEarningsCategory] = useState('');
+
+  const [walletProvider, setWalletProvider] = useState('');
+  const [walletAccountId, setWalletAccountId] = useState('');
+  const [proofThumbs, setProofThumbs] = useState({});
+  const [reviewBusyId, setReviewBusyId] = useState('');
+  const [rejectDraft, setRejectDraft] = useState(null); // { order, reason }
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -116,6 +137,12 @@ export default function DashboardsPage({ request, business, activeTab, onTabChan
           status: orderStatus || undefined,
           payment_status: orderPayment || undefined,
         };
+      } else if (effectiveTab === 'wallets') {
+        query = {
+          ...query,
+          provider: walletProvider || undefined,
+          payment_account_id: walletAccountId || undefined,
+        };
       } else {
         query = {
           ...query,
@@ -125,6 +152,14 @@ export default function DashboardsPage({ request, business, activeTab, onTabChan
       }
       const res = await request(`dashboards/${effectiveTab}`, { query });
       setData(res.data);
+      if (effectiveTab === 'wallets' && token && business?.id && res.data?.pending_approvals?.length) {
+        const keys = res.data.pending_approvals.map((p) => p.payment_proof_s3_key).filter(Boolean);
+        fetchPresignedViews(keys, { token, businessId: business.id })
+          .then((urls) => setProofThumbs(urls))
+          .catch(() => {});
+      } else if (effectiveTab === 'wallets') {
+        setProofThumbs({});
+      }
     } catch (err) {
       onError(err.message);
       setData(null);
@@ -134,10 +169,44 @@ export default function DashboardsPage({ request, business, activeTab, onTabChan
   }, [
     request, effectiveTab, fromDate, toDate, branchRestricted, branchId,
     spendCategory, spendStatus, spendPayment, orderStatus, orderPayment,
-    earningsScope, earningsCategory, onError,
+    earningsScope, earningsCategory, walletProvider, walletAccountId, token, business?.id, onError,
   ]);
 
   useEffect(() => { load(); }, [load]);
+
+  const handleWalletApprove = async (order) => {
+    setReviewBusyId(order.id);
+    onError('');
+    try {
+      await request(`orders/${order.id}/approve-payment`, { method: 'POST', body: {} });
+      onNotice?.(`Payment verified and order ${order.reference_no} marked COMPLETED.`);
+      await load();
+    } catch (err) {
+      onError(err.message);
+    } finally {
+      setReviewBusyId('');
+    }
+  };
+
+  const handleWalletRejectSubmit = async (e) => {
+    e.preventDefault();
+    if (!rejectDraft?.order) return;
+    setReviewBusyId(rejectDraft.order.id);
+    onError('');
+    try {
+      await request(`orders/${rejectDraft.order.id}/reject-payment`, {
+        method: 'POST',
+        body: { reason: rejectDraft.reason.trim() },
+      });
+      onNotice?.(`Payment rejected for ${rejectDraft.order.reference_no}; order stays PENDING.`);
+      setRejectDraft(null);
+      await load();
+    } catch (err) {
+      onError(err.message);
+    } finally {
+      setReviewBusyId('');
+    }
+  };
 
   const applyPreset = (days) => {
     const end = todayInputDate(tz);
@@ -149,6 +218,7 @@ export default function DashboardsPage({ request, business, activeTab, onTabChan
     ...(canViewFinance ? [{ id: 'spendings', label: 'Spendings' }] : []),
     { id: 'orders', label: 'Orders' },
     ...(canViewFinance ? [{ id: 'earnings', label: 'Earnings' }] : []),
+    ...(canViewWallets ? [{ id: 'wallets', label: 'Wallets' }] : []),
   ];
 
   const drillBranch = branchRestricted || branchId || '';
@@ -276,6 +346,27 @@ export default function DashboardsPage({ request, business, activeTab, onTabChan
                 <select className="field" value={earningsCategory} onChange={(e) => setEarningsCategory(e.target.value)}>
                   <option value="">All expense categories</option>
                   {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{formatLabel(c)}</option>)}
+                </select>
+              </label>
+            </>
+          )}
+
+          {effectiveTab === 'wallets' && (
+            <>
+              <label>
+                <span className="field-label">Wallet provider</span>
+                <select className="field" value={walletProvider} onChange={(e) => setWalletProvider(e.target.value)}>
+                  <option value="">All providers</option>
+                  {WALLET_PROVIDERS.map((p) => <option key={p} value={p}>{formatLabel(p)}</option>)}
+                </select>
+              </label>
+              <label>
+                <span className="field-label">Wallet account</span>
+                <select className="field" value={walletAccountId} onChange={(e) => setWalletAccountId(e.target.value)}>
+                  <option value="">All wallet accounts</option>
+                  {(data?.by_wallet || []).map((w) => (
+                    <option key={w.payment_account_id} value={w.payment_account_id}>{w.label}</option>
+                  ))}
                 </select>
               </label>
             </>
@@ -587,7 +678,204 @@ export default function DashboardsPage({ request, business, activeTab, onTabChan
               </section>
             </div>
           )}
+
+          {/* ── 4. WALLETS & PAYMENT VERIFICATION DASHBOARD ────────────────── */}
+          {effectiveTab === 'wallets' && (
+            <div className="space-y-5">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <KpiCard
+                  label="Verified wallet receipts"
+                  value={data.kpis.total_wallet_received.current}
+                  comparison={data.kpis.total_wallet_received}
+                  currency={currency}
+                  highlight
+                  badge="Approved only"
+                  onClick={() => onDrillDown('orders', { from: fromDate, to: toDate, branch_id: drillBranch, payment_approval_status: 'APPROVED' })}
+                />
+                <KpiCard
+                  label="Verified wallet orders"
+                  value={String(data.kpis.verified_wallet_orders.current)}
+                  comparison={data.kpis.verified_wallet_orders}
+                  onClick={() => onDrillDown('orders', { from: fromDate, to: toDate, branch_id: drillBranch, payment_approval_status: 'APPROVED' })}
+                />
+                <KpiCard
+                  label="Cash / other receipts"
+                  value={data.kpis.cash_and_other_received.current}
+                  comparison={data.kpis.cash_and_other_received}
+                  currency={currency}
+                />
+                <KpiCard
+                  label="Awaiting verification"
+                  value={data.kpis.pending_verification_amount}
+                  currency={currency}
+                  badge={`${data.kpis.pending_verification_count} pending`}
+                  sub={`${data.kpis.rejected_count || 0} rejected (${formatMoney(data.kpis.rejected_amount || '0', currency)})`}
+                  onClick={() => onDrillDown('orders', { status: 'PENDING', payment_approval_status: 'PENDING_APPROVAL', branch_id: drillBranch })}
+                />
+              </div>
+
+              <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+                <section className="panel p-5">
+                  <div className="mb-4">
+                    <h2 className="font-bold">Receipts per wallet account</h2>
+                    <p className="text-xs text-neutral-500">
+                      Only approved digital orders are counted in Verified Received; unverified orders remain in Pending Approval.
+                    </p>
+                  </div>
+                  <WalletReceiptsBarChart
+                    wallets={data.by_wallet}
+                    currency={currency}
+                    onSelectWallet={(w) => setWalletAccountId((prev) => prev === w.payment_account_id ? '' : w.payment_account_id)}
+                  />
+                </section>
+
+                <section className="panel p-5">
+                  <div className="mb-4">
+                    <h2 className="font-bold">Wallet distribution</h2>
+                    <p className="text-xs text-neutral-500">Verified share (%) across store wallets &amp; bank accounts</p>
+                  </div>
+                  <WalletDistributionChart
+                    wallets={data.by_wallet}
+                    totalReceived={data.kpis.total_wallet_received.current}
+                    currency={currency}
+                    onSelectWallet={(w) => setWalletAccountId((prev) => prev === w.payment_account_id ? '' : w.payment_account_id)}
+                  />
+                </section>
+              </div>
+
+              <section className="panel overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 px-5 py-4">
+                  <div>
+                    <h2 className="font-bold">Pending payment verification queue</h2>
+                    <p className="text-xs text-neutral-500">
+                      {data.can_approve_payments
+                        ? 'Inspect payment screenshots and approve or reject pending digital orders.'
+                        : 'Only the Business Owner or designated Focal Persons can approve these orders.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-saffron hover:underline"
+                    onClick={() => onDrillDown('orders', { status: 'PENDING', payment_approval_status: 'PENDING_APPROVAL', branch_id: drillBranch })}
+                  >
+                    Open in Orders ↗
+                  </button>
+                </div>
+
+                {!data.pending_approvals?.length ? (
+                  <div className="p-10 text-center text-sm text-neutral-500">
+                    All wallet payment orders have been verified.
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Order</th>
+                          <th>Receiving wallet</th>
+                          <th>Screenshot</th>
+                          <th>Amount</th>
+                          <th>Created by</th>
+                          {data.can_approve_payments && <th>Verification</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.pending_approvals.map((ord) => {
+                          const thumb = proofThumbs[ord.payment_proof_s3_key];
+                          const busy = reviewBusyId === ord.id;
+                          return (
+                            <tr key={ord.id}>
+                              <td>
+                                <div className="font-bold text-white">{ord.reference_no}</div>
+                                <div className="text-xs text-neutral-500">
+                                  {ord.customer_name || 'Walk-in'} · {formatDateTime(ord.created_at)}
+                                </div>
+                              </td>
+                              <td>
+                                <div className="font-medium text-neutral-200">{ord.payment_account_label || ord.payment_account_id}</div>
+                                <div className="text-xs text-neutral-500">{formatLabel(ord.payment_account_provider)} · {ord.branch_name}</div>
+                              </td>
+                              <td>
+                                {thumb ? (
+                                  <a href={thumb} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-xs text-saffron hover:underline">
+                                    <img src={thumb} alt="Proof" className="h-10 w-10 rounded border border-neutral-800 object-cover" />
+                                    <span>Inspect ↗</span>
+                                  </a>
+                                ) : (
+                                  <span className="text-xs text-neutral-500">Attached in S3</span>
+                                )}
+                              </td>
+                              <td className="font-extrabold text-saffron">{formatMoney(ord.amount, currency)}</td>
+                              <td className="text-xs text-neutral-300">{ord.created_by_name}</td>
+                              {data.can_approve_payments && (
+                                <td>
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      className="rounded-lg border border-emerald-800 bg-emerald-950/50 px-2.5 py-1 text-xs font-bold text-emerald-300 hover:bg-emerald-900/50"
+                                      onClick={() => handleWalletApprove(ord)}
+                                    >
+                                      {busy ? '…' : 'Approve'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      className="rounded-lg border border-red-900/70 bg-red-950/30 px-2.5 py-1 text-xs font-semibold text-red-300 hover:bg-red-950/60"
+                                      onClick={() => setRejectDraft({ order: ord, reason: '' })}
+                                    >
+                                      Reject
+                                    </button>
+                                  </div>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
         </>
+      )}
+
+      {rejectDraft && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setRejectDraft(null); }}
+        >
+          <section className="panel w-full max-w-md p-6">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-bold">Reject payment proof</h2>
+              <button type="button" onClick={() => setRejectDraft(null)} className="rounded-lg px-2 py-1 text-xl text-neutral-400 hover:bg-neutral-800">×</button>
+            </div>
+            <p className="mb-3 text-xs text-neutral-400">
+              {rejectDraft.order.reference_no} · {formatMoney(rejectDraft.order.amount, currency)}
+            </p>
+            <form onSubmit={handleWalletRejectSubmit} className="space-y-4">
+              <label className="block">
+                <span className="field-label">Rejection reason *</span>
+                <textarea
+                  required
+                  minLength={2}
+                  maxLength={240}
+                  rows={3}
+                  className="field"
+                  placeholder="Why is this payment screenshot rejected?"
+                  value={rejectDraft.reason}
+                  onChange={(e) => setRejectDraft({ ...rejectDraft, reason: e.target.value })}
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button type="button" className="btn-secondary" onClick={() => setRejectDraft(null)}>Cancel</button>
+                <button className="btn" disabled={Boolean(reviewBusyId)}>Confirm reject</button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
     </section>
   );

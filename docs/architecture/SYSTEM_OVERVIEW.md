@@ -17,8 +17,8 @@ KarobarPulse is one Node.js modular monolith (Express 5, CommonJS JavaScript) ru
 - UUID keys; `NUMERIC(19,4)` money and `NUMERIC(18,3)` quantities travel as strings end to end; `BigInt` fixed-point math (`platform/math/decimal.js`) is used instead of JS floats.
 - `TIMESTAMPTZ` instants; business-day boundaries use the business time zone (default `Asia/Karachi`).
 - Tenant tables carry `business_id` and `UNIQUE (business_id, id)`; children reference parents with composite `(business_id, parent_id)` foreign keys, so a row can never point at another tenant's data.
-- Phase 02 provides 13 tables; Phase 03 adds 1 combined `business_transactions` table (`SALE` orders and `EXPENSE` records) = **14 SQL tables total**; Phase 04 adds `products.current_stock` with atomic order stock deduction and once-only cancellation restoration (`stock_restored`).
-- Posted transactions are corrected via explicit action endpoints (`/complete`, `/payment`, `/mark-paid`, `/cancel` with `reason`), never silent edits.
+- Phase 02 provides 13 tables; Phase 03 adds 1 combined `business_transactions` table (`SALE` orders and `EXPENSE` records) = **14 SQL tables total**; Phase 04 adds `products.current_stock` with atomic order stock deduction and once-only cancellation restoration (`stock_restored`); Phase 06 adds `products.image_s3_key` and wallet payment proof/approval columns on `business_transactions` while storing store wallets (`payment_accounts`) and focal approvers (`payment_focal_user_ids`) in `business_settings.preferences`.
+- Posted transactions are corrected via explicit action endpoints (`/complete`, `/payment`, `/approve-payment`, `/reject-payment`, `/resubmit-payment`, `/mark-paid`, `/cancel` with `reason`), never silent edits.
 - The application connects as the RDS master account, which has broad privileges and may bypass RLS. Application authorization and explicit tenant scoping are therefore mandatory; records are deactivated or cancelled rather than deleted.
 
 ## Roles (Phases 02–04)
@@ -38,5 +38,8 @@ KarobarPulse is one Node.js modular monolith (Express 5, CommonJS JavaScript) ru
 | Read / create / mark-paid / cancel `EXPENSE` | ✓ | ✓ (own branch if restricted) | | |
 | View Orders dashboard (`GET /dashboards/orders`) | ✓ | ✓ (own branch if restricted) | ✓ (own branch if restricted) | ✓ (own branch if restricted) |
 | View Spendings & Earnings dashboards | ✓ | ✓ (own branch if restricted) | | |
+| Configure store wallet accounts & focal persons | ✓ | | | |
+| Approve / reject digital wallet payment proofs | ✓ | Focal only | Focal only | Focal only |
+| View Wallets analytics (`GET /dashboards/wallets`) | ✓ | ✓ | Focal only | Focal only |
 
 A membership with `branch_id` set is branch-restricted: branch, stock-location, and transaction reads/writes are limited to that branch.

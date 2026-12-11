@@ -1,7 +1,12 @@
 const router = require('express').Router();
 const { t, parseBody, parseQuery, parseIdempotencyKey, requireUuidParam } = require('../../platform/http/validate');
 const { requireRole, ROLES } = require('../../platform/tenancy');
-const { PAYMENT_METHODS, SALE_STATUSES, SALE_PAYMENT_STATUSES } = require('./constants');
+const {
+  PAYMENT_METHODS,
+  PAYMENT_APPROVAL_STATUSES,
+  SALE_STATUSES,
+  SALE_PAYMENT_STATUSES,
+} = require('./constants');
 const svc = require('./service');
 
 const PHONE = /^(?=(?:.*\d){5,})[+0-9 ()-]{5,32}$/;
@@ -26,8 +31,23 @@ const createOrderFields = {
   payment_method: t.enumOf(PAYMENT_METHODS),
   payment_status: t.enumOf(['UNPAID', 'PARTIAL', 'PAID']),
   transaction_status: t.enumOf(['PENDING', 'COMPLETED']),
+  payment_account_id: t.uuid({ nullable: true }),
+  payment_proof_s3_key: t.string(512, { nullable: true }),
   description: t.string(1000, { nullable: true }),
   occurred_at: t.timestamptz(),
+};
+
+const approvePaymentFields = {
+  note: t.string(240, { nullable: true }),
+};
+
+const rejectPaymentFields = {
+  reason: t.string(240, { required: true, min: 2 }),
+};
+
+const resubmitPaymentFields = {
+  payment_account_id: t.uuid(),
+  payment_proof_s3_key: t.string(512, { required: true }),
 };
 
 const completeFields = {
@@ -50,6 +70,8 @@ const listQuerySchema = {
   customer_id: t.uuid(),
   status: t.enumOf(SALE_STATUSES),
   payment_status: t.enumOf(SALE_PAYMENT_STATUSES),
+  payment_approval_status: t.enumOf(PAYMENT_APPROVAL_STATUSES),
+  payment_account_id: t.uuid(),
   from: t.timestamptz({ preserveDateOnly: true }),
   to: t.timestamptz({ preserveDateOnly: true }),
   q: t.string(100, { nullable: true }),
@@ -94,6 +116,25 @@ router.post('/:id/cancel', requireRole('OWNER', 'MANAGER', 'CASHIER'), async (re
   const id = requireUuidParam(req.params.id);
   const { values } = parseBody(cancelFields, req.body);
   res.json({ data: await svc.cancelOrder(req.ctx, id, values) });
+});
+
+router.post('/:id/approve-payment', requireRole(...ROLES), async (req, res) => {
+  const id = requireUuidParam(req.params.id);
+  const hasBody = req.body !== undefined && (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body) || Object.keys(req.body).length > 0);
+  const { values } = hasBody ? parseBody(approvePaymentFields, req.body, { partial: true }) : { values: {} };
+  res.json({ data: await svc.approveOrderPayment(req.ctx, id, values) });
+});
+
+router.post('/:id/reject-payment', requireRole(...ROLES), async (req, res) => {
+  const id = requireUuidParam(req.params.id);
+  const { values } = parseBody(rejectPaymentFields, req.body);
+  res.json({ data: await svc.rejectOrderPayment(req.ctx, id, values) });
+});
+
+router.post('/:id/resubmit-payment', requireRole('OWNER', 'MANAGER', 'CASHIER'), async (req, res) => {
+  const id = requireUuidParam(req.params.id);
+  const { values } = parseBody(resubmitPaymentFields, req.body);
+  res.json({ data: await svc.resubmitOrderPayment(req.ctx, id, values) });
 });
 
 module.exports = router;

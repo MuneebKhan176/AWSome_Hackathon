@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const { withTenant } = require('../../platform/database');
 const { writeAudit } = require('../../platform/audit');
 const { badRequest, forbidden, notFound, conflict, registerConflictMessages } = require('../../platform/http/errors');
+const { assertTenantKey } = require('../../platform/storage/s3');
+const { DIGITAL_WALLET_METHODS } = require('./constants');
 const {
   MONEY_SCALE,
   QTY_SCALE,
@@ -25,6 +27,8 @@ registerConflictMessages({
   business_transactions_expense_rule: 'Expense transaction violates expense rules',
   business_transactions_amounts_check: 'Transaction amounts must be valid non-negative numbers',
   business_transactions_cancellation_rule: 'Cancellation details are incomplete',
+  business_transactions_wallet_approval_rule: 'Wallet account and payment screenshot are required for payment verification',
+  business_transactions_pending_approval_not_paid: 'Orders pending payment approval cannot be marked completed or paid',
 });
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -283,8 +287,61 @@ async function createOrder(ctx, body, idempotencyKey, config) {
     const costTotal = sumMoney(lineCostTotals);
 
     const paymentMethod = body.payment_method || 'CASH';
-    const paymentStatus = body.payment_status || (paymentMethod === 'CREDIT' ? 'UNPAID' : 'PAID');
-    const transactionStatus = body.transaction_status || 'COMPLETED';
+    const hasWalletFields = Boolean(body.payment_account_id) || Boolean(body.payment_proof_s3_key);
+    const isDigitalWallet = DIGITAL_WALLET_METHODS.includes(paymentMethod);
+
+    if (!isDigitalWallet && hasWalletFields) {
+      throw badRequest(`${paymentMethod} orders do not use a wallet account or payment screenshot; select MOBILE_WALLET, BANK_TRANSFER, or CARD`);
+    }
+
+    let paymentStatus = body.payment_status || (paymentMethod === 'CREDIT' ? 'UNPAID' : 'PAID');
+    let transactionStatus = body.transaction_status || 'COMPLETED';
+    let paymentAccountId = null;
+    let paymentAccountLabel = null;
+    let paymentAccountProvider = null;
+    let paymentProofS3Key = null;
+    let paymentApprovalStatus = 'NOT_REQUIRED';
+
+    if (isDigitalWallet) {
+      if (!body.payment_account_id) {
+        throw badRequest('Select a store wallet/account (payment_account_id) for digital payment');
+      }
+      if (!body.payment_proof_s3_key) {
+        throw badRequest('Attach a payment screenshot (payment_proof_s3_key) before submitting this order');
+      }
+      assertTenantKey(ctx.businessId, body.payment_proof_s3_key, ['payment-proofs']);
+
+      const prefsRow = (await c.query(
+        'SELECT preferences FROM business_settings WHERE business_id = $1',
+        [ctx.businessId]
+      )).rows[0];
+      const accounts = Array.isArray(prefsRow?.preferences?.payment_accounts)
+        ? prefsRow.preferences.payment_accounts
+        : [];
+      const account = accounts.find((a) => a.id === body.payment_account_id);
+      if (!account) {
+        throw badRequest('Selected payment account does not exist for this business');
+      }
+      if (account.is_active === false) {
+        throw badRequest('Selected payment account is inactive');
+      }
+
+      if (body.transaction_status === 'COMPLETED') {
+        throw badRequest('Orders with payment proof must stay PENDING until approved by the owner or focal person');
+      }
+      if (body.payment_status === 'PAID' || body.payment_status === 'PARTIAL') {
+        throw badRequest('Payment is only added after owner or focal person approval');
+      }
+
+      transactionStatus = 'PENDING';
+      paymentStatus = 'UNPAID';
+      paymentApprovalStatus = 'PENDING_APPROVAL';
+      paymentAccountId = account.id;
+      paymentAccountLabel = account.label;
+      paymentAccountProvider = account.provider;
+      paymentProofS3Key = body.payment_proof_s3_key;
+    }
+
     const referenceNo = generateReferenceNo('SAL', ctx.timezone);
     const publicTrackingToken = crypto.randomBytes(24).toString('base64url');
     const emailStatus = { owner_sent: false, customer_sent: false, queue_state: 'PENDING' };
@@ -296,6 +353,8 @@ async function createOrder(ctx, body, idempotencyKey, config) {
         items, category, description,
         subtotal, discount, amount, cost_total, has_incomplete_cost,
         payment_method, payment_status, transaction_status,
+        payment_account_id, payment_account_label, payment_account_provider,
+        payment_proof_s3_key, payment_approval_status,
         email_status, idempotency_key, request_hash, public_tracking_token,
         occurred_at, created_by
       ) VALUES (
@@ -304,8 +363,10 @@ async function createOrder(ctx, body, idempotencyKey, config) {
         $8::jsonb, NULL, $9,
         $10, $11, $12, $13, $14,
         $15, $16, $17,
-        $18::jsonb, $19, $20, $21,
-        COALESCE($22::timestamptz, now()), $23
+        $18, $19, $20,
+        $21, $22,
+        $23::jsonb, $24, $25, $26,
+        COALESCE($27::timestamptz, now()), $28
       ) RETURNING *`;
 
     const params = [
@@ -326,6 +387,11 @@ async function createOrder(ctx, body, idempotencyKey, config) {
       paymentMethod,
       paymentStatus,
       transactionStatus,
+      paymentAccountId,
+      paymentAccountLabel,
+      paymentAccountProvider,
+      paymentProofS3Key,
+      paymentApprovalStatus,
       JSON.stringify(emailStatus),
       idempotencyKey || null,
       idempotencyKey ? requestHash : null,
@@ -381,6 +447,9 @@ async function completeOrder(ctx, id, body) {
     if (before.transaction_status === 'COMPLETED') {
       throw conflict('Order is already completed');
     }
+    if (before.payment_approval_status === 'PENDING_APPROVAL' || before.payment_approval_status === 'REJECTED') {
+      throw conflict('Order payment proof must be approved by the owner or focal person before completing');
+    }
     const nextPaymentStatus = body.payment_status ?? before.payment_status;
     if (nextPaymentStatus === 'REFUNDED') {
       throw badRequest('Cannot mark an active order as REFUNDED without cancelling it');
@@ -410,6 +479,9 @@ async function completeOrder(ctx, id, body) {
 async function recordOrderPayment(ctx, id, body) {
   return withTenant(ctx, async (c) => {
     const before = await lockTransaction(c, ctx, id, 'SALE');
+    if (before.payment_approval_status === 'PENDING_APPROVAL' || before.payment_approval_status === 'REJECTED') {
+      throw conflict('Use the payment approval action to verify payment proof');
+    }
     if (before.transaction_status === 'CANCELLED' && body.payment_status !== 'REFUNDED') {
       throw conflict('Cancelled orders can only be marked REFUNDED');
     }
@@ -501,6 +573,158 @@ async function cancelOrder(ctx, id, body) {
   });
 }
 
+async function assertPaymentApprover(c, ctx) {
+  if (ctx.role === 'OWNER') return;
+  const row = (await c.query(
+    'SELECT preferences FROM business_settings WHERE business_id = $1',
+    [ctx.businessId]
+  )).rows[0];
+  const focals = Array.isArray(row?.preferences?.payment_focal_user_ids)
+    ? row.preferences.payment_focal_user_ids
+    : [];
+  if (!focals.includes(ctx.userId)) {
+    throw forbidden('Only the business owner or a designated focal person can approve or reject wallet payments');
+  }
+}
+
+async function approveOrderPayment(ctx, id, body = {}) {
+  return withTenant(ctx, async (c) => {
+    await assertPaymentApprover(c, ctx);
+    const before = await lockTransaction(c, ctx, id, 'SALE');
+    if (before.transaction_status === 'CANCELLED') {
+      throw conflict('Cannot approve payment on a cancelled order');
+    }
+    if (!DIGITAL_WALLET_METHODS.includes(before.payment_method) || before.payment_approval_status === 'NOT_REQUIRED') {
+      throw badRequest('This order does not use wallet or digital payment verification');
+    }
+    if (before.payment_approval_status === 'APPROVED') {
+      throw conflict('Order payment is already approved');
+    }
+    if (!before.payment_proof_s3_key || !before.payment_account_id) {
+      throw conflict('Order is missing a wallet account or payment screenshot');
+    }
+
+    const note = body.note || null;
+    const after = (await c.query(
+      `UPDATE business_transactions
+          SET transaction_status = 'COMPLETED',
+              payment_status = 'PAID',
+              payment_approval_status = 'APPROVED',
+              payment_approved_by = $3,
+              payment_approved_at = now(),
+              payment_approval_note = $4
+        WHERE business_id = $1 AND id = $2
+        RETURNING *`,
+      [ctx.businessId, id, ctx.userId, note]
+    )).rows[0];
+
+    await writeAudit(c, ctx, {
+      action: 'order.payment_approved',
+      entityType: 'business_transaction',
+      entityId: id,
+      before,
+      after,
+      reason: note,
+    });
+    return after;
+  });
+}
+
+async function rejectOrderPayment(ctx, id, body) {
+  return withTenant(ctx, async (c) => {
+    await assertPaymentApprover(c, ctx);
+    const before = await lockTransaction(c, ctx, id, 'SALE');
+    if (before.transaction_status === 'CANCELLED') {
+      throw conflict('Cannot reject payment on a cancelled order');
+    }
+    if (before.payment_approval_status === 'APPROVED' || before.transaction_status === 'COMPLETED') {
+      throw conflict('Cannot reject an already approved order payment');
+    }
+    if (before.payment_approval_status !== 'PENDING_APPROVAL') {
+      throw conflict('Order is not currently awaiting payment approval');
+    }
+
+    const after = (await c.query(
+      `UPDATE business_transactions
+          SET transaction_status = 'PENDING',
+              payment_status = 'UNPAID',
+              payment_approval_status = 'REJECTED',
+              payment_approved_by = $3,
+              payment_approved_at = now(),
+              payment_approval_note = $4
+        WHERE business_id = $1 AND id = $2
+        RETURNING *`,
+      [ctx.businessId, id, ctx.userId, body.reason]
+    )).rows[0];
+
+    await writeAudit(c, ctx, {
+      action: 'order.payment_rejected',
+      entityType: 'business_transaction',
+      entityId: id,
+      before,
+      after,
+      reason: body.reason,
+    });
+    return after;
+  });
+}
+
+async function resubmitOrderPayment(ctx, id, body) {
+  assertTenantKey(ctx.businessId, body.payment_proof_s3_key, ['payment-proofs']);
+
+  return withTenant(ctx, async (c) => {
+    const before = await lockTransaction(c, ctx, id, 'SALE');
+    if (before.transaction_status !== 'PENDING') {
+      throw conflict('Only pending orders can resubmit payment proof');
+    }
+    if (!DIGITAL_WALLET_METHODS.includes(before.payment_method)) {
+      throw badRequest('Only digital/wallet orders support payment proof resubmission');
+    }
+    if (before.payment_approval_status === 'APPROVED') {
+      throw conflict('Order payment is already approved');
+    }
+
+    const prefsRow = (await c.query(
+      'SELECT preferences FROM business_settings WHERE business_id = $1',
+      [ctx.businessId]
+    )).rows[0];
+    const accounts = Array.isArray(prefsRow?.preferences?.payment_accounts)
+      ? prefsRow.preferences.payment_accounts
+      : [];
+    const account = accounts.find((a) => a.id === body.payment_account_id);
+    if (!account) {
+      throw badRequest('Selected payment account does not exist for this business');
+    }
+    if (account.is_active === false) {
+      throw badRequest('Selected payment account is inactive');
+    }
+
+    const after = (await c.query(
+      `UPDATE business_transactions
+          SET payment_account_id = $3,
+              payment_account_label = $4,
+              payment_account_provider = $5,
+              payment_proof_s3_key = $6,
+              payment_approval_status = 'PENDING_APPROVAL',
+              payment_approved_by = NULL,
+              payment_approved_at = NULL,
+              payment_approval_note = NULL
+        WHERE business_id = $1 AND id = $2
+        RETURNING *`,
+      [ctx.businessId, id, account.id, account.label, account.provider, body.payment_proof_s3_key]
+    )).rows[0];
+
+    await writeAudit(c, ctx, {
+      action: 'order.payment_resubmitted',
+      entityType: 'business_transaction',
+      entityId: id,
+      before,
+      after,
+    });
+    return after;
+  });
+}
+
 async function createExpense(ctx, body, idempotencyKey, config) {
   if (config?.operations?.idempotencyRequired && !idempotencyKey) {
     throw badRequest('Idempotency-Key header is required when recording expenses');
@@ -511,8 +735,8 @@ async function createExpense(ctx, body, idempotencyKey, config) {
   if (compareFixed(amount, '0', MONEY_SCALE) <= 0) {
     throw badRequest('amount must be greater than zero');
   }
-  if (body.receipt_s3_key && body.receipt_s3_key.includes('..')) {
-    throw badRequest('receipt_s3_key cannot contain path traversal segments');
+  if (body.receipt_s3_key) {
+    assertTenantKey(ctx.businessId, body.receipt_s3_key, ['receipts']);
   }
 
   const requestHash = computeRequestHash('EXPENSE', body);
@@ -677,6 +901,14 @@ async function listTransactions(ctx, { limit, offset, values: qv }, forcedType =
     params.push(qv.payment_status);
     where += ` AND t.payment_status = $${params.length}`;
   }
+  if (qv.payment_approval_status) {
+    params.push(qv.payment_approval_status);
+    where += ` AND t.payment_approval_status = $${params.length}`;
+  }
+  if (qv.payment_account_id) {
+    params.push(qv.payment_account_id);
+    where += ` AND t.payment_account_id = $${params.length}`;
+  }
   if (qv.category) {
     params.push(qv.category);
     where += ` AND t.category = $${params.length}`;
@@ -713,10 +945,12 @@ async function listTransactions(ctx, { limit, offset, values: qv }, forcedType =
 
   params.push(limit + 1, offset);
   const rows = await withTenant(ctx, async (c) => (await c.query(
-    `SELECT t.*, b.name AS branch_name, u.full_name AS created_by_name
+    `SELECT t.*, b.name AS branch_name, u.full_name AS created_by_name,
+            au.full_name AS payment_approved_by_name
        FROM business_transactions t
        JOIN business_branches b ON b.business_id = t.business_id AND b.id = t.branch_id
        JOIN app_users u ON u.id = t.created_by
+       LEFT JOIN app_users au ON au.id = t.payment_approved_by
       WHERE ${where}
       ORDER BY t.occurred_at DESC, t.id
       LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -738,10 +972,12 @@ async function getTransactionById(ctx, id, forcedType = null) {
     where += ` AND t.branch_id = $${params.length}`;
   }
   const row = await withTenant(ctx, async (c) => (await c.query(
-    `SELECT t.*, b.name AS branch_name, u.full_name AS created_by_name
+    `SELECT t.*, b.name AS branch_name, u.full_name AS created_by_name,
+            au.full_name AS payment_approved_by_name
        FROM business_transactions t
        JOIN business_branches b ON b.business_id = t.business_id AND b.id = t.branch_id
        JOIN app_users u ON u.id = t.created_by
+       LEFT JOIN app_users au ON au.id = t.payment_approved_by
       WHERE ${where}`,
     params
   )).rows[0]);
@@ -757,6 +993,9 @@ module.exports = {
   completeOrder,
   recordOrderPayment,
   cancelOrder,
+  approveOrderPayment,
+  rejectOrderPayment,
+  resubmitOrderPayment,
   createExpense,
   markExpensePaid,
   cancelExpense,

@@ -5,6 +5,7 @@ const { writeAudit } = require('../../platform/audit');
 const { t, parseBody, parseQuery, requireUuidParam } = require('../../platform/http/validate');
 const { badRequest, conflict, notFound, registerConflictMessages } = require('../../platform/http/errors');
 const { requireRole, ROLES } = require('../../platform/tenancy');
+const { assertTenantKey } = require('../../platform/storage/s3');
 const {
   QTY_SCALE,
   addQty,
@@ -34,6 +35,7 @@ const fields = {
   track_inventory: t.bool(),
   default_selling_price: t.decimal(15, 4, { required: true }),
   default_cost_price: t.decimal(15, 4, { nullable: true }),
+  image_s3_key: t.string(512, { nullable: true }),
   current_stock: t.decimal(15, 3, { createOnly: true }),
   low_stock_threshold: t.decimal(15, 3),
   reorder_quantity: t.decimal(15, 3),
@@ -97,6 +99,7 @@ const resource = resourceRouter({
   hooks: {
     beforeCreate: async (c, ctx, v) => {
       const unit = await resolveActiveUnitAndCheckCategory(c, ctx.businessId, v);
+      if (v.image_s3_key) assertTenantKey(ctx.businessId, v.image_s3_key, ['products']);
       if (v.low_stock_threshold === undefined) {
         const s = (await c.query('SELECT default_low_stock_threshold FROM business_settings WHERE business_id = $1', [ctx.businessId])).rows[0];
         if (s) v.low_stock_threshold = s.default_low_stock_threshold;
@@ -104,6 +107,7 @@ const resource = resourceRouter({
       assertUnitPrecision(unit, v, ['current_stock', 'low_stock_threshold', 'reorder_quantity']);
     },
     beforeUpdate: async (c, ctx, v, before) => {
+      if (v.image_s3_key) assertTenantKey(ctx.businessId, v.image_s3_key, ['products']);
       const unit = await resolveActiveUnitAndCheckCategory(c, ctx.businessId, {
         unit_id: v.unit_id ?? before.unit_id,
         category_id: v.category_id,

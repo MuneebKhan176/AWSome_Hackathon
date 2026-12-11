@@ -17,5 +17,6 @@ router.use('/orders', tenant, require('./transactions/orders'));
 router.use('/expenses', tenant, require('./transactions/expenses'));
 router.use('/transactions', tenant, require('./transactions/transactions'));
 router.use('/dashboards', tenant, require('./dashboards/routes'));
+router.use('/files', tenant, require('../platform/storage/routes'));
 
 module.exports = router;

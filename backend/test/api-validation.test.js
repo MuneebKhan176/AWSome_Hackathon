@@ -9,11 +9,12 @@ const jwt = require('jsonwebtoken');
 
 function invokeApp(app, { method, url, headers = {}, body }) {
   return new Promise((resolve, reject) => {
-    const payload = body !== undefined ? Buffer.from(JSON.stringify(body), 'utf8') : null;
+    const isRaw = Buffer.isBuffer(body);
+    const payload = body === undefined ? null : isRaw ? body : Buffer.from(JSON.stringify(body), 'utf8');
     const reqHeaders = {};
     for (const [k, v] of Object.entries(headers)) reqHeaders[k.toLowerCase()] = String(v);
     if (payload) {
-      reqHeaders['content-type'] = 'application/json';
+      if (!isRaw && !reqHeaders['content-type']) reqHeaders['content-type'] = 'application/json';
       reqHeaders['content-length'] = String(payload.length);
     }
 
@@ -82,6 +83,7 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
   let currentBranch = null;
   let productStock = '10.000';
   let allowNegativeStock = false;
+  let currentPreferences = { payment_accounts: [], payment_focal_user_ids: [] };
   const insertedTx = new Map();
 
   const mockClient = {
@@ -191,8 +193,9 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
       }
       if (s.startsWith('INSERT INTO business_transactions')) {
         const isSale = s.includes("'SALE'");
+        const generatedId = insertedTx.has(orderId) ? randomUUID() : orderId;
         const row = isSale ? {
-          id: orderId,
+          id: generatedId,
           business_id: params[0],
           branch_id: params[1],
           type: 'SALE',
@@ -212,10 +215,15 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
           payment_method: params[14],
           payment_status: params[15],
           transaction_status: params[16],
-          email_status: JSON.parse(params[17]),
-          idempotency_key: params[18],
-          request_hash: params[19],
-          public_tracking_token: params[20],
+          payment_account_id: params[17] ?? null,
+          payment_account_label: params[18] ?? null,
+          payment_account_provider: params[19] ?? null,
+          payment_proof_s3_key: params[20] ?? null,
+          payment_approval_status: params[21] ?? 'NOT_REQUIRED',
+          email_status: JSON.parse(params[22]),
+          idempotency_key: params[23],
+          request_hash: params[24],
+          public_tracking_token: params[25],
         } : {
           id: expenseId,
           business_id: params[0],
@@ -309,7 +317,127 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
         return { rows: [{ missing_cost_products: 1, active_products: 3 }] };
       }
       if (s.startsWith('SELECT * FROM business_settings WHERE business_id = $1 FOR UPDATE')) {
-        return { rows: [{ id: randomUUID(), business_id: bizId, preferences: {} }] };
+        return { rows: [{ id: randomUUID(), business_id: bizId, preferences: currentPreferences }] };
+      }
+      if (s.startsWith('SELECT preferences FROM business_settings WHERE business_id = $1')) {
+        return { rows: [{ preferences: currentPreferences }] };
+      }
+      if (s.startsWith('UPDATE business_settings SET preferences = $2')) {
+        currentPreferences = JSON.parse(params[1]);
+        return { rows: [{ id: randomUUID(), business_id: bizId, preferences: currentPreferences }] };
+      }
+      if (s.startsWith('SELECT user_id FROM business_memberships WHERE business_id = $1')) {
+        const requested = params[1] || [];
+        return {
+          rows: requested
+            .filter((uid) => uid === ownerAppUserId || uid === cashierAppUserId)
+            .map((uid) => ({ user_id: uid })),
+        };
+      }
+      if (s.startsWith('SELECT m.user_id, m.role_code, u.full_name')) {
+        const requested = params[1] || [];
+        return {
+          rows: requested
+            .filter((uid) => uid === ownerAppUserId || uid === cashierAppUserId)
+            .map((uid) => ({
+              user_id: uid,
+              role_code: uid === ownerAppUserId ? 'OWNER' : 'CASHIER',
+              full_name: uid === ownerAppUserId ? 'Owner User' : 'Cashier User',
+              email: uid === ownerAppUserId ? 'owner@test.local' : 'cashier@test.local',
+            })),
+        };
+      }
+      if (s.startsWith("UPDATE business_transactions SET transaction_status = 'COMPLETED'") && s.includes("payment_approval_status = 'APPROVED'")) {
+        const row = insertedTx.get(params[1]);
+        const updated = {
+          ...row,
+          transaction_status: 'COMPLETED',
+          payment_status: 'PAID',
+          payment_approval_status: 'APPROVED',
+          payment_approved_by: params[2],
+          payment_approved_at: new Date().toISOString(),
+          payment_approval_note: params[3],
+        };
+        insertedTx.set(row.id, updated);
+        return { rows: [updated] };
+      }
+      if (s.startsWith("UPDATE business_transactions SET transaction_status = 'PENDING'") && s.includes("payment_approval_status = 'REJECTED'")) {
+        const row = insertedTx.get(params[1]);
+        const updated = {
+          ...row,
+          transaction_status: 'PENDING',
+          payment_status: 'UNPAID',
+          payment_approval_status: 'REJECTED',
+          payment_approved_by: params[2],
+          payment_approved_at: new Date().toISOString(),
+          payment_approval_note: params[3],
+        };
+        insertedTx.set(row.id, updated);
+        return { rows: [updated] };
+      }
+      if (s.startsWith('UPDATE business_transactions SET payment_account_id = $3')) {
+        const row = insertedTx.get(params[1]);
+        const updated = {
+          ...row,
+          payment_account_id: params[2],
+          payment_account_label: params[3],
+          payment_account_provider: params[4],
+          payment_proof_s3_key: params[5],
+          payment_approval_status: 'PENDING_APPROVAL',
+          payment_approved_by: null,
+          payment_approved_at: null,
+          payment_approval_note: null,
+        };
+        insertedTx.set(row.id, updated);
+        return { rows: [updated] };
+      }
+      if (s.includes('AS curr_wallet_received')) {
+        return {
+          rows: [{
+            curr_wallet_received: '640.0000',
+            prev_wallet_received: '320.0000',
+            curr_verified_wallet_orders: 2,
+            prev_verified_wallet_orders: 1,
+            curr_other_received: '320.0000',
+            prev_other_received: '0.0000',
+            curr_pending_amount: '320.0000',
+            curr_pending_count: 1,
+            curr_rejected_amount: '0.0000',
+            curr_rejected_count: 0,
+          }],
+        };
+      }
+      if (s.includes('GROUP BY t.payment_account_id')) {
+        const firstAcc = currentPreferences.payment_accounts?.[0];
+        return {
+          rows: firstAcc ? [{
+            payment_account_id: firstAcc.id,
+            payment_account_label: firstAcc.label,
+            payment_account_provider: firstAcc.provider,
+            received_amount: '640.0000',
+            received_count: 2,
+            pending_amount: '320.0000',
+            pending_count: 1,
+            rejected_count: 0,
+          }] : [],
+        };
+      }
+      if (s.includes('AS wallet_received')) {
+        return {
+          rows: [{
+            date: '2026-12-10',
+            wallet_received: '640.0000',
+            cash_received: '320.0000',
+            pending_approval_amount: '320.0000',
+          }],
+        };
+      }
+      if (s.includes("t.payment_approval_status = 'PENDING_APPROVAL'") && s.includes('LIMIT 25')) {
+        return {
+          rows: [...insertedTx.values()].filter(
+            (r) => r.transaction_status === 'PENDING' && r.payment_approval_status === 'PENDING_APPROVAL'
+          ),
+        };
       }
       if (s.startsWith('UPDATE business_settings SET')) {
         return { rows: [{ id: randomUUID(), business_id: bizId, preferences: JSON.parse(params[1]) }] };
@@ -355,8 +483,24 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
     DB_USER: 'master',
     DB_PASSWORD: 'secret',
     DB_SSL: 'false',
+    S3_BUCKET: 'karobar-media-test',
+    S3_REGION: 'ap-south-1',
   });
   const app = createApp(config);
+  const uploadedS3Objects = [];
+  app.locals.s3Override = {
+    PutObjectCommand: class { constructor(input) { this.input = input; } },
+    GetObjectCommand: class { constructor(input) { this.input = input; } },
+    client: {
+      async send(cmd) {
+        uploadedS3Objects.push(cmd.input);
+        return { ETag: '"mock-etag"' };
+      },
+    },
+    async getSignedUrl(_client, cmd) {
+      return `https://s3.mock.local/${cmd.input.Bucket}/${cmd.input.Key}?sig=test`;
+    },
+  };
 
   t.after(() => {
     if (prevJwtSecret === undefined) delete process.env.JWT_SECRET;
@@ -578,5 +722,192 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
 
     const earnFiltered = await call(ownerToken, 'GET', `/dashboards/earnings?from=2026-12-10&to=2026-12-10&branch_id=${branch1Id}&category=RENT&status=COMPLETED_AND_PENDING`);
     assert.equal(earnFiltered.status, 200);
+  });
+
+  await t.test('validates Phase 06 S3 uploads, store wallets, focal approvals, wallet order gating, and wallet analytics', async () => {
+    currentActorSub = 'sub-owner';
+    currentRole = 'OWNER';
+    currentBranch = null;
+
+    // 1. S3 presign upload & magic byte check
+    const badPresign = await call(ownerToken, 'POST', '/files/presign-upload', {
+      purpose: 'PAYMENT_PROOF',
+      content_type: 'image/svg+xml',
+      file_size: 1024,
+    });
+    assert.equal(badPresign.status, 400);
+
+    const okPresign = await call(ownerToken, 'POST', '/files/presign-upload', {
+      purpose: 'PRODUCT_IMAGE',
+      content_type: 'image/png',
+      file_size: 2048,
+      file_name: 'rice.png',
+    });
+    assert.equal(okPresign.status, 201);
+    assert.ok(okPresign.body.data.object_key.startsWith(`businesses/${bizId}/products/`));
+    assert.ok(okPresign.body.data.upload_url.includes(okPresign.body.data.object_key));
+
+    // Direct proxy upload rejects spoofed magic bytes
+    const spoofedUpload = await call(
+      ownerToken,
+      'POST',
+      '/files/upload',
+      Buffer.from('not-a-real-png', 'utf8'),
+      { 'Content-Type': 'image/png', 'X-Upload-Purpose': 'PAYMENT_PROOF' }
+    );
+    assert.equal(spoofedUpload.status, 400);
+
+    // Direct proxy upload accepts valid PNG header
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const okProofUpload = await call(
+      ownerToken,
+      'POST',
+      '/files/upload',
+      validPng,
+      { 'Content-Type': 'image/png', 'X-Upload-Purpose': 'PAYMENT_PROOF' }
+    );
+    assert.equal(okProofUpload.status, 201);
+    const proofKey = okProofUpload.body.data.object_key;
+    assert.ok(proofKey.startsWith(`businesses/${bizId}/payment-proofs/`));
+    assert.equal(uploadedS3Objects.length, 1);
+
+    // Cross-tenant key inspection must fail
+    const foreignKey = `businesses/${randomUUID()}/payment-proofs/202612/${randomUUID()}.png`;
+    const badView = await call(ownerToken, 'GET', `/files/presign-view?key=${encodeURIComponent(foreignKey)}`);
+    assert.equal(badView.status, 400);
+
+    const okView = await call(ownerToken, 'GET', `/files/presign-view?key=${encodeURIComponent(proofKey)}`);
+    assert.equal(okView.status, 200);
+    assert.ok(okView.body.data.view_url.includes(proofKey));
+
+    // Product image key validation rejects foreign tenant keys
+    const badProd = await call(ownerToken, 'POST', '/catalog/products', {
+      sku: 'TEST-IMG-1',
+      name: 'Packaged Flour',
+      unit_id: randomUUID(),
+      default_selling_price: '250',
+      image_s3_key: foreignKey,
+    });
+    assert.equal(badProd.status, 400);
+
+    // 2. Store payment accounts CRUD
+    const badAcc = await call(ownerToken, 'POST', '/business/payment-accounts', {
+      label: 'Bad Wallet',
+      provider: 'CRYPTO_UNKNOWN',
+      account_title: 'Owner',
+      account_number: '03001234567',
+    });
+    assert.equal(badAcc.status, 400);
+
+    const jazzAccRes = await call(ownerToken, 'POST', '/business/payment-accounts', {
+      label: 'Main JazzCash Counter 1',
+      provider: 'JAZZCASH',
+      account_title: 'Khan Traders',
+      account_number: '0300-1234567',
+      instructions: 'Attach receipt screenshot',
+    });
+    assert.equal(jazzAccRes.status, 201);
+    const jazzAccountId = jazzAccRes.body.data.id;
+
+    // Non-owner cannot add payment accounts
+    currentActorSub = 'sub-cashier';
+    currentRole = 'CASHIER';
+    currentBranch = branch1Id;
+    assert.equal((await call(cashierToken, 'POST', '/business/payment-accounts', {
+      label: 'Unauthorized',
+      provider: 'EASYPAISA',
+      account_title: 'Test',
+      account_number: '0345-1234567',
+    })).status, 403);
+
+    // Cashier also cannot view wallets dashboard before focal designation
+    assert.equal((await call(cashierToken, 'GET', '/dashboards/wallets')).status, 403);
+
+    // 3. Wallet order requires account + screenshot + forces PENDING/UNPAID
+    const missingProofOrd = await call(cashierToken, 'POST', '/orders', {
+      items: [{ product_id: prodId, quantity: '1' }],
+      payment_method: 'MOBILE_WALLET',
+      payment_account_id: jazzAccountId,
+    }, { 'Idempotency-Key': 'wallet-missing-proof' });
+    assert.equal(missingProofOrd.status, 400);
+
+    const forceCompleteOrd = await call(cashierToken, 'POST', '/orders', {
+      items: [{ product_id: prodId, quantity: '1' }],
+      payment_method: 'MOBILE_WALLET',
+      payment_account_id: jazzAccountId,
+      payment_proof_s3_key: proofKey,
+      transaction_status: 'COMPLETED',
+    }, { 'Idempotency-Key': 'wallet-try-complete' });
+    assert.equal(forceCompleteOrd.status, 400);
+
+    const walletOrd = await call(cashierToken, 'POST', '/orders', {
+      items: [{ product_id: prodId, quantity: '1' }],
+      payment_method: 'MOBILE_WALLET',
+      payment_account_id: jazzAccountId,
+      payment_proof_s3_key: proofKey,
+    }, { 'Idempotency-Key': 'wallet-valid-1' });
+    assert.equal(walletOrd.status, 201);
+    assert.equal(walletOrd.body.data.transaction_status, 'PENDING');
+    assert.equal(walletOrd.body.data.payment_status, 'UNPAID');
+    assert.equal(walletOrd.body.data.payment_approval_status, 'PENDING_APPROVAL');
+    const pendingWalletOrderId = walletOrd.body.data.id;
+
+    // Cannot bypass approval via /complete or /payment
+    assert.equal((await call(cashierToken, 'POST', `/orders/${pendingWalletOrderId}/complete`, { payment_status: 'PAID' })).status, 409);
+    assert.equal((await call(cashierToken, 'POST', `/orders/${pendingWalletOrderId}/payment`, { payment_status: 'PAID' })).status, 409);
+
+    // Non-owner, non-focal cashier cannot approve or reject
+    assert.equal((await call(cashierToken, 'POST', `/orders/${pendingWalletOrderId}/approve-payment`, {})).status, 403);
+    assert.equal((await call(cashierToken, 'POST', `/orders/${pendingWalletOrderId}/reject-payment`, { reason: 'Blur' })).status, 403);
+
+    // 4. Owner designates Cashier as Focal Person, then Focal Person can verify wallets & reject/approve
+    currentActorSub = 'sub-owner';
+    currentRole = 'OWNER';
+    currentBranch = null;
+
+    const badFocals = await call(ownerToken, 'PUT', '/business/payment-focals', {
+      user_ids: [randomUUID()],
+    });
+    assert.equal(badFocals.status, 400);
+
+    const setFocals = await call(ownerToken, 'PUT', '/business/payment-focals', {
+      user_ids: [cashierAppUserId],
+    });
+    assert.equal(setFocals.status, 200);
+    assert.deepEqual(setFocals.body.data.focal_user_ids, [cashierAppUserId]);
+
+    // Switch back to Cashier (now Focal Person)
+    currentActorSub = 'sub-cashier';
+    currentRole = 'CASHIER';
+    currentBranch = branch1Id;
+
+    const focalWallets = await call(cashierToken, 'GET', '/dashboards/wallets?from=2026-12-10&to=2026-12-10');
+    assert.equal(focalWallets.status, 200);
+    assert.equal(focalWallets.body.data.can_approve_payments, true);
+    assert.equal(focalWallets.body.data.by_wallet[0].share_pct, '100.00');
+
+    // Reject then resubmit then approve
+    const rejected = await call(cashierToken, 'POST', `/orders/${pendingWalletOrderId}/reject-payment`, {
+      reason: 'Screenshot cropped amount',
+    });
+    assert.equal(rejected.status, 200);
+    assert.equal(rejected.body.data.transaction_status, 'PENDING');
+    assert.equal(rejected.body.data.payment_status, 'UNPAID');
+    assert.equal(rejected.body.data.payment_approval_status, 'REJECTED');
+
+    const resubmitted = await call(cashierToken, 'POST', `/orders/${pendingWalletOrderId}/resubmit-payment`, {
+      payment_account_id: jazzAccountId,
+      payment_proof_s3_key: proofKey,
+    });
+    assert.equal(resubmitted.status, 200);
+    assert.equal(resubmitted.body.data.payment_approval_status, 'PENDING_APPROVAL');
+
+    const approved = await call(cashierToken, 'POST', `/orders/${pendingWalletOrderId}/approve-payment`, {
+      note: 'Verified in JazzCash portal',
+    });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.data.transaction_status, 'COMPLETED');
+    assert.equal(approved.body.data.payment_status, 'PAID');
+    assert.equal(approved.body.data.payment_approval_status, 'APPROVED');
   });
 });

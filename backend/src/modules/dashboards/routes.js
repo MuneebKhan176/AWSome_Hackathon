@@ -5,6 +5,7 @@ const {
   EXPENSE_CATEGORIES,
   EXPENSE_PAYMENT_STATUSES,
   SALE_PAYMENT_STATUSES,
+  WALLET_PROVIDERS,
 } = require('../transactions/constants');
 const svc = require('./service');
 
@@ -33,6 +34,14 @@ const earningsQuerySchema = {
   category: t.enumOf(EXPENSE_CATEGORIES),
 };
 
+const walletsQuerySchema = {
+  from: t.date(),
+  to: t.date(),
+  branch_id: t.uuid(),
+  provider: t.enumOf(WALLET_PROVIDERS),
+  payment_account_id: t.string(64),
+};
+
 router.get('/spendings', requireRole('OWNER', 'MANAGER'), async (req, res) => {
   const { values } = parseQuery(spendingsQuerySchema, req.query);
   res.json({ data: await svc.getSpendingsDashboard(req.ctx, values) });
@@ -46,6 +55,11 @@ router.get('/orders', requireRole(...ROLES), async (req, res) => {
 router.get('/earnings', requireRole('OWNER', 'MANAGER'), async (req, res) => {
   const { values } = parseQuery(earningsQuerySchema, req.query);
   res.json({ data: await svc.getEarningsDashboard(req.ctx, values) });
+});
+
+router.get('/wallets', requireRole(...ROLES), async (req, res) => {
+  const { values } = parseQuery(walletsQuerySchema, req.query);
+  res.json({ data: await svc.getWalletsDashboard(req.ctx, values) });
 });
 
 module.exports = router;

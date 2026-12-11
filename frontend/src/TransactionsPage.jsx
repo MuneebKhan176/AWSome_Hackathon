@@ -7,7 +7,7 @@ import {
   statusBadgeClass,
 } from './txUtils';
 
-export default function TransactionsPage({ request, business, onError, initialFilters = null }) {
+export default function TransactionsPage({ request, token = null, business, onError, initialFilters = null }) {
   const role = business?.my_role;
   const branchRestricted = business?.my_branch_id;
   const currency = business?.default_currency || 'PKR';
@@ -217,6 +217,13 @@ export default function TransactionsPage({ request, business, onError, initialFi
                       <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusBadgeClass(tx.transaction_status)}`}>
                         {tx.transaction_status}
                       </span>
+                      {tx.payment_approval_status && tx.payment_approval_status !== 'NOT_REQUIRED' && (
+                        <div className="mt-1">
+                          <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClass(tx.payment_approval_status)}`}>
+                            {formatLabel(tx.payment_approval_status)}
+                          </span>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -238,7 +245,7 @@ export default function TransactionsPage({ request, business, onError, initialFi
         </div>
       </div>
 
-      <TransactionDetailModal tx={detail} currency={currency} onClose={() => setDetail(null)} />
+      <TransactionDetailModal tx={detail} currency={currency} token={token} businessId={business?.id} onClose={() => setDetail(null)} />
     </section>
   );
 }

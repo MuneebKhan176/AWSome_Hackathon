@@ -7,6 +7,7 @@ const {
   SALE_STATUSES,
   EXPENSE_STATUSES,
   SALE_PAYMENT_STATUSES,
+  PAYMENT_APPROVAL_STATUSES,
 } = require('./constants');
 const svc = require('./service');
 
@@ -19,6 +20,8 @@ const listQuerySchema = {
   category: t.enumOf(EXPENSE_CATEGORIES),
   status: t.enumOf(ALL_STATUSES),
   payment_status: t.enumOf(SALE_PAYMENT_STATUSES),
+  payment_approval_status: t.enumOf(PAYMENT_APPROVAL_STATUSES),
+  payment_account_id: t.string(64),
   from: t.timestamptz({ preserveDateOnly: true }),
   to: t.timestamptz({ preserveDateOnly: true }),
   q: t.string(100, { nullable: true }),

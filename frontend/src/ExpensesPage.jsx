@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { uploadMedia } from './api';
 import TransactionDetailModal from './TransactionDetailModal';
 import {
   EXPENSE_CATEGORIES,
@@ -13,7 +14,7 @@ import {
   todayInputDate,
 } from './txUtils';
 
-export default function ExpensesPage({ request, business, onError, onNotice, autoOpenCreate, onClearAutoOpen, initialFilters = null }) {
+export default function ExpensesPage({ request, token = null, business, onError, onNotice, autoOpenCreate, onClearAutoOpen, initialFilters = null }) {
   const role = business?.my_role;
   const branchRestricted = business?.my_branch_id;
   const currency = business?.default_currency || 'PKR';
@@ -49,6 +50,7 @@ export default function ExpensesPage({ request, business, onError, onNotice, aut
   const [createOpen, setCreateOpen] = useState(false);
   const [actionModal, setActionModal] = useState(null); // { kind: 'mark-paid' | 'cancel', expense }
   const [actionForm, setActionForm] = useState({});
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey('exp'));
@@ -411,6 +413,8 @@ export default function ExpensesPage({ request, business, onError, onNotice, aut
         <TransactionDetailModal
           tx={detailExpense}
           currency={currency}
+          token={token}
+          businessId={business?.id}
           onClose={() => setDetailExpense(null)}
           actions={(
             <>
@@ -500,9 +504,42 @@ export default function ExpensesPage({ request, business, onError, onNotice, aut
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                 />
               </label>
+              <label className="sm:col-span-2">
+                <span className="field-label">Receipt image (optional · S3)</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={uploadingReceipt}
+                  className="block w-full text-xs text-neutral-300 file:mr-3 file:rounded-lg file:border file:border-neutral-700 file:bg-neutral-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-saffron"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    setUploadingReceipt(true);
+                    onError('');
+                    try {
+                      const uploaded = await uploadMedia({
+                        file: f,
+                        purpose: 'EXPENSE_RECEIPT',
+                        token,
+                        businessId: business?.id,
+                      });
+                      setForm((prev) => ({ ...prev, receipt_s3_key: uploaded.key }));
+                      onNotice('Expense receipt uploaded to S3.');
+                    } catch (err) {
+                      onError(err.message);
+                    } finally {
+                      setUploadingReceipt(false);
+                    }
+                  }}
+                />
+                {uploadingReceipt && <p className="mt-1 text-xs text-saffron">Uploading receipt…</p>}
+                {form.receipt_s3_key && (
+                  <p className="mt-1 truncate font-mono text-[11px] text-emerald-400">{form.receipt_s3_key}</p>
+                )}
+              </label>
               <div className="mt-2 flex justify-end gap-2 sm:col-span-2">
                 <button type="button" className="btn-secondary" onClick={() => setCreateOpen(false)}>Cancel</button>
-                <button className="btn" disabled={saving}>{saving ? 'Recording…' : 'Record expense'}</button>
+                <button className="btn" disabled={saving || uploadingReceipt}>{saving ? 'Recording…' : 'Record expense'}</button>
               </div>
             </form>
           </section>
