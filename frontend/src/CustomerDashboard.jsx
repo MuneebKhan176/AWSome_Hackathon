@@ -169,7 +169,7 @@ export default function CustomerDashboard({ token, signOut }) {
     try {
       const result = await api('marketplace/businesses/' + encodeURIComponent(store.slug) + '/orders', {
         method: 'POST', token,
-        headers: { 'Idempotency-Key': crypto.randomUUID() },
+        headers: { 'Idempotency-Key': createIdempotencyKey() },
         body: {
           items: cartLines.map((p) => ({ product_id: p.id, quantity: String(p.quantity) })),
           payment_account_id: paymentAccountId,
