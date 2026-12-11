@@ -13,7 +13,7 @@ KarobarPulse is one Node.js modular monolith (Express 5, JavaScript) run as two 
 
 ## Data rules
 
-UUID keys; `NUMERIC(19,4)` money and `NUMERIC(18,3)` quantities travel as strings end to end; `TIMESTAMPTZ` instants. Tenant tables carry `business_id` and `UNIQUE (business_id, id)`; children reference parents with composite `(business_id, parent_id)` foreign keys, so a row can never point at another tenant's data. The runtime role has no DELETE: records are deactivated or archived.
+UUID keys; `NUMERIC(19,4)` money and `NUMERIC(18,3)` quantities travel as strings end to end; `TIMESTAMPTZ` instants. Tenant tables carry `business_id` and `UNIQUE (business_id, id)`; children reference parents with composite `(business_id, parent_id)` foreign keys, so a row can never point at another tenant's data. The application connects as the RDS master account, which has broad privileges and may bypass RLS. Application authorization and explicit tenant scoping are therefore mandatory; records are deactivated or archived rather than deleted.
 
 ## Roles (Phase 02)
 
