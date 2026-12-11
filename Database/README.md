@@ -4,54 +4,85 @@ Target: **standard Amazon RDS for PostgreSQL** (not an Aurora cluster endpoint).
 
 ## RDS and network
 
-- PostgreSQL 17, region `ap-southeast-2`, port `5432`, database `postgres`.
+- PostgreSQL, region `ap-southeast-2`, port `5432`, database `postgres`.
 - Enable IAM DB authentication for the recommended EC2 runtime setup.
 - Keep Public access **No**.
 - Allow inbound TCP 5432 on the RDS security group from the EC2 security group only.
 - EC2 and RDS must share a VPC or have private routing.
 
-Set `DB_HOST` to the current RDS DB instance endpoint in `backend/.env`.
+Set `DB_HOST` to the current RDS DB instance endpoint.
 
-## TLS
+## TLS certificate
 
-From the repository root:
+From the repository root, download the AWS RDS CA bundle:
 
 ```bash
 curl -o Database/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
 ```
 
-Keep `DB_SSL=true` and `DB_SSL_CA=Database/global-bundle.pem`. The bundle is ignored by Git.
+On Windows PowerShell:
 
-## One-time schema migration (use the RDS master account)
+```powershell
+Invoke-WebRequest -Uri "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem" -OutFile ".\\Database\\global-bundle.pem"
+```
 
-The password in `DB_PASSWORD` is always the password for the username in `DB_USER`. A master password does **not** authenticate as `karobar_app`.
+Verify that `Database/global-bundle.pem` is a **file**, not a directory, and has a non-zero size. Keep `DB_SSL=true` and `DB_SSL_CA=Database/global-bundle.pem`. The certificate bundle is ignored by Git and mounted read-only into the containers.
 
-1. Edit `backend/.env` temporarily. Set `DB_USER` to the exact master username shown in RDS → Databases → your DB instance → Configuration. Set `DB_PASSWORD` to that master user's password. Do not assume the master username is `postgres`.
-2. From the repository root on EC2, run the migration inside the already-built backend image (the EC2 host does not need npm):
+## Automatic database initialization with Docker Compose
+
+The Compose stack now includes a one-shot `db-migrate` service. It runs the numbered SQL files in `Database/` using the RDS administrator credentials, creating the schema and the `karobar_app` role before the backend starts.
+
+1. Create the backend runtime file from the template:
 
    ```bash
-   docker compose run --rm --no-deps backend node Database/migrate.js
+   cp backend/.env.example backend/.env
    ```
 
-3. The numbered SQL migrations create/configure the `karobar_app` runtime role and grant its application permissions.
-4. Immediately restore the runtime settings below. Do not leave the API configured with the master account.
+   In `backend/.env`, configure `JWT_SECRET`, `DB_HOST`, and the runtime database values:
 
-If the migration reports that a role or object already exists, inspect the exact migration error before changing or dropping anything.
+   ```dotenv
+   AWS_REGION=ap-southeast-2
+   DB_HOST=YOUR_RDS_INSTANCE_ENDPOINT
+   DB_PORT=5432
+   DB_NAME=postgres
+   DB_USER=karobar_app
+   DB_PASSWORD=
+   DB_SSL=true
+   DB_SSL_CA=Database/global-bundle.pem
+   ```
 
-## Recommended EC2 runtime: IAM authentication
+2. Create the separate bootstrap credentials file:
 
-After the migration, set these values in `backend/.env`:
+   ```bash
+   cp backend/.env.bootstrap.example backend/.env.bootstrap
+   ```
 
-```dotenv
-AWS_REGION=ap-southeast-2
-DB_HOST=YOUR_RDS_INSTANCE_ENDPOINT
-DB_PORT=5432
-DB_NAME=postgres
-DB_USER=karobar_app
-DB_PASSWORD=
-DB_SSL=true
-DB_SSL_CA=Database/global-bundle.pem
-```
+   In `backend/.env.bootstrap`, set the same RDS endpoint and the **exact RDS master username and its matching master password**. This file is used only by the `db-migrate` container. Do not put the master password in `backend/.env`, and never commit `backend/.env.bootstrap`.
+
+3. Ensure the RDS security group allows inbound TCP 5432 from the EC2 instance security group, and download the CA bundle as described above.
+
+4. From the repository root, run the single deployment command:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   Compose builds the backend image, runs `Database/migrate.js` in the one-shot `db-migrate` service, and starts the backend only if all migrations complete successfully. The frontend then starts after the backend health check passes. If migration fails, Compose does not start the backend; inspect it with:
+
+   ```bash
+   docker compose logs db-migrate
+   ```
+
+5. Check the stack:
+
+   ```bash
+   docker compose ps
+   docker compose logs --tail=100 db-migrate backend
+   ```
+
+The migrations are designed to be re-runnable (`IF NOT EXISTS` checks and guarded role creation). Compose may run them again on a subsequent stack startup; they must remain safe to reapply.
+
+## EC2 IAM permission for runtime
 
 Attach an EC2 instance profile allowing `rds-db:connect` on this exact DB-user ARN:
 
@@ -59,30 +90,18 @@ Attach an EC2 instance profile allowing `rds-db:connect` on this exact DB-user A
 arn:aws:rds-db:ap-southeast-2:ACCOUNT_ID:dbuser:DBI_RESOURCE_ID/karobar_app
 ```
 
-Get `DBI_RESOURCE_ID` from RDS → Databases → instance → Configuration. It is not the DB identifier or endpoint. Do not store AWS access keys in `.env`.
+Get `DBI_RESOURCE_ID` from RDS → Databases → instance → Configuration. It is not the DB identifier or endpoint. Do not store AWS access keys in either environment file.
 
-Then recreate the backend and test the connection:
-
-```bash
-docker compose up -d --force-recreate backend
-docker compose exec backend node Database/test-connection.js
-```
+The backend runs as `karobar_app` with an empty `DB_PASSWORD`, so `Database/db.js` requests IAM authentication tokens. The master credentials are not passed to the backend container.
 
 ## Alternative: password authentication for karobar_app
 
-If you do not want IAM authentication, set a separate password for the PostgreSQL role `karobar_app` using an administrator session (for example, connect as the RDS master user and run the interactive psql command `\\password karobar_app`). Then set both values together in `backend/.env`:
+If IAM authentication is not being used, assign a separate password to the PostgreSQL role `karobar_app` using an administrator session (for example, connect as the RDS master user and run the interactive psql command `\\password karobar_app`). Then set `DB_PASSWORD` in the runtime `backend/.env` to that role's own password. Never use the RDS master account for the running API.
 
-```dotenv
-DB_USER=karobar_app
-DB_PASSWORD=THE_PASSWORD_ASSIGNED_TO_KAROBAR_APP
-```
+## Migration rules
 
-The RDS master password is not the application user's password. Never use the master account for the running API.
-
-## Test and migration rules
-
-- On EC2, use the Docker commands above; npm does not need to be installed on the host.
-- Add schema changes as new, numbered, re-runnable SQL files.
+- Add schema changes as new, numbered, re-runnable SQL files in `Database/`.
+- The migration service executes every `.sql` file in filename order.
 - Update `003_app_user.sql` grants whenever API queries need additional operations.
 - Keep the runtime role least-privileged.
-- Never commit `.env`, passwords, AWS keys, or private keys.
+- Never commit `.env`, `.env.bootstrap`, passwords, AWS keys, or private keys.
