@@ -22,6 +22,8 @@ export default function OrganizationSupport({ token, businessId, business, role,
   const [uploading, setUploading] = useState(false);
 
   const canManagePolicy = ['OWNER', 'MANAGER'].includes(role);
+  const hasSavedPolicy = ['TEXT', 'PDF'].includes(settings.policy_source_type)
+    && Boolean(String(settings.policy_text || '').trim());
   const openTickets = useMemo(
     () => conversations.filter((item) => item.status === 'WAITING_HUMAN').length,
     [conversations]
@@ -173,6 +175,10 @@ export default function OrganizationSupport({ token, businessId, business, role,
   };
 
   const toggleBot = async () => {
+    if (!settings.bot_enabled && !hasSavedPolicy) {
+      onError('Save and index the policy text or PDF before enabling the support bot.');
+      return;
+    }
     setBusy(true);
     try {
       const result = await request('support/bot', {
@@ -268,7 +274,8 @@ export default function OrganizationSupport({ token, businessId, business, role,
               <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Current state</p>
               <p className="mt-1 text-2xl font-extrabold">{settings.bot_enabled ? 'Enabled' : 'Disabled'}</p>
               <p className="mt-1 text-xs text-neutral-500">Knowledge source: {label(settings.policy_source_type || 'NONE')}</p>
-              <button type="button" onClick={toggleBot} disabled={busy || (!settings.bot_enabled && !draftPolicy.trim())} className={settings.bot_enabled ? 'btn-secondary mt-4 w-full' : 'btn mt-4 w-full'}>{settings.bot_enabled ? 'Turn bot OFF' : 'Turn bot ON'}</button>
+              <button type="button" onClick={toggleBot} disabled={busy || (!settings.bot_enabled && !hasSavedPolicy)} className={settings.bot_enabled ? 'btn-secondary mt-4 w-full' : 'btn mt-4 w-full'}>{settings.bot_enabled ? 'Turn bot OFF' : 'Turn bot ON'}</button>
+              {!settings.bot_enabled && !hasSavedPolicy && <p className="mt-2 text-xs text-amber-300">Save & index the policy first. Unsaved text is not available to the assistant.</p>}
             </div>
             <div className="mt-4 space-y-2 text-xs leading-5 text-neutral-500">
               <p>• Store-specific answers use only this organization’s indexed policy text.</p>
