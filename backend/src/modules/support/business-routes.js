@@ -1,4 +1,5 @@
-const router = require('express').Router();
+const express = require('express');
+const router = express.Router();
 const crypto = require('crypto');
 const { PutObjectCommand, DeleteObjectCommand, S3Client } = require('@aws-sdk/client-s3');
 const { t, parseBody, parseQuery, requireUuidParam } = require('../../platform/http/validate');
@@ -46,7 +47,9 @@ router.put('/settings', requirePolicyManager, async (req, res) => {
   });
 });
 
-router.post('/policy-pdf', requirePolicyManager, async (req, res) => {
+router.post('/policy-pdf', requirePolicyManager,
+  express.raw({ type: ['application/pdf', 'application/octet-stream'], limit: '10mb' }),
+  async (req, res) => {
     const contentType = String(req.get('content-type') || '')
       .split(';', 1)[0].trim().toLowerCase();
     if (!['application/pdf', 'application/octet-stream'].includes(contentType)) {
@@ -56,6 +59,7 @@ router.post('/policy-pdf', requirePolicyManager, async (req, res) => {
       throw badRequest('Upload a valid PDF policy document');
     }
 
+    const target = getS3(req.app);
     const agent = req.app.locals.config.supportAgent || {};
     if (!agent.url || !agent.internalToken) {
       throw serviceUnavailable('The policy document reader is not configured');
@@ -100,7 +104,6 @@ router.post('/policy-pdf', requirePolicyManager, async (req, res) => {
       throw unprocessable('Extracted policy exceeds the 5,000-character limit. Upload a shorter PDF or paste a shorter policy.');
     }
 
-    const target = getS3(req.app);
     const key = 'support-policies/' + req.ctx.businessId + '/' + crypto.randomUUID() + '.pdf';
     try {
       await target.client.send(new PutObjectCommand({
