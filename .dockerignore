@@ -1,0 +1,21 @@
+# Git and local tooling
+.git
+.gitignore
+.DS_Store
+
+# Dependencies and build output
+node_modules
+**/node_modules
+dist
+**/dist
+build
+**/build
+coverage
+npm-debug.log*
+
+# Secrets and local environment
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
