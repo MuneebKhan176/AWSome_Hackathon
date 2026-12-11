@@ -43,7 +43,7 @@ Creating a business also creates settings, a primary `MAIN` branch, a default `M
 
 ## Commands run
 - Fresh DB: `node Database/migrate.js` → migrations 001, 002, 004, 005 and 007 applied; second run → "up to date"
-- `RUN_DB_TESTS=1 node --env-file=.env.test --test test/tenant-isolation.test.js` using the configured master account → API-level cross-tenant header and ID access checks, composite-FK validation, input validation, price history, cashier permissions, last-owner guard and audit logging. Master credentials bypass normal least-privilege boundaries; do not treat RLS as a security boundary for this deployment.
+- `RUN_DB_TESTS=1 node --env-file=.env --test test/tenant-isolation.test.js` using the configured master account → API-level cross-tenant header and ID access checks, composite-FK validation, input validation, price history, cashier permissions, last-owner guard and audit logging. Master credentials bypass normal least-privilege boundaries; do not treat RLS as a security boundary for this deployment.
 - Seed run twice → creates once, then reports existing
 
 ## Exit criteria
