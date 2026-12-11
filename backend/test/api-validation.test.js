@@ -910,4 +910,34 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
     assert.equal(approved.body.data.payment_status, 'PAID');
     assert.equal(approved.body.data.payment_approval_status, 'APPROVED');
   });
+
+  await t.test('validates BUSINESS_LOGO S3 upload (PNG/JPEG only) and logo_s3_key in business_settings', async () => {
+    currentActorSub = 'sub-owner';
+    currentRole = 'OWNER';
+    currentBranch = null;
+
+    const badWebp = await call(ownerToken, 'POST', '/files/presign-upload', {
+      purpose: 'BUSINESS_LOGO',
+      content_type: 'image/webp',
+      file_size: 2048,
+      file_name: 'logo.webp',
+    });
+    assert.equal(badWebp.status, 400);
+
+    const presignPng = await call(ownerToken, 'POST', '/files/presign-upload', {
+      purpose: 'BUSINESS_LOGO',
+      content_type: 'image/png',
+      file_size: 4096,
+      file_name: 'logo.png',
+    });
+    assert.equal(presignPng.status, 201);
+    const logoKey = presignPng.body.data.object_key;
+    assert.match(logoKey, new RegExp(`^businesses/${bizId}/logos/\\d{6}/[0-9a-f-]+\\.png$`));
+
+    const saved = await call(ownerToken, 'PATCH', '/business/settings', {
+      preferences: { logo_s3_key: logoKey },
+    });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.data.preferences.logo_s3_key, logoKey);
+  });
 });

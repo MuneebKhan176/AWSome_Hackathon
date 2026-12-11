@@ -1,17 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, fetchPresignedViews, uploadMedia } from './api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, fetchPresignedView, fetchPresignedViews, uploadMedia } from './api';
 import OrdersPage from './OrdersPage';
 import ExpensesPage from './ExpensesPage';
 import TransactionsPage from './TransactionsPage';
 import DashboardsPage from './DashboardsPage';
+import OverviewPage from './OverviewPage';
+import BusinessProfilePage from './BusinessProfilePage';
+import ProductInsightsPage from './ProductInsightsPage';
 import { WALLET_PROVIDERS, formatLabel, formatMoney } from './txUtils';
 
 const NAV = [
-  { group: 'WORKSPACE', items: [{ id: 'overview', label: 'Overview', icon: '⌂' }, { id: 'business', label: 'Business profile', icon: '▦' }, { id: 'branches', label: 'Branches', icon: '⌖' }, { id: 'payment-accounts', label: 'Wallets & accounts', icon: '▣' }, { id: 'members', label: 'Team & access', icon: '♙' }] },
-  { group: 'ANALYTICS', items: [{ id: 'dashboard-spendings', label: 'Spendings', icon: '◔' }, { id: 'dashboard-orders', label: 'Orders insights', icon: '▥' }, { id: 'dashboard-earnings', label: 'Earnings', icon: '◈' }, { id: 'dashboard-wallets', label: 'Wallets analytics', icon: '◩' }] },
+  { group: 'MAIN', items: [{ id: 'overview', label: 'Overview', icon: '⌂' }] },
+  { group: 'ANALYTICS', items: [{ id: 'dashboard-earnings', label: 'Earnings', icon: '◈' }, { id: 'dashboard-spendings', label: 'Spendings', icon: '◔' }, { id: 'dashboard-orders', label: 'Orders insights', icon: '▥' }, { id: 'dashboard-wallets', label: 'Wallets analytics', icon: '◩' }, { id: 'product-insights', label: 'Product insights', icon: '✦' }] },
   { group: 'OPERATIONS', items: [{ id: 'orders', label: 'Orders', icon: '🧾' }, { id: 'expenses', label: 'Expenses', icon: '💸' }, { id: 'transactions', label: 'Transactions', icon: '⇄' }] },
-  { group: 'MANAGEMENT', items: [{ id: 'products', label: 'Products', icon: '▤' }, { id: 'categories', label: 'Categories', icon: '▧' }, { id: 'units', label: 'Units', icon: '◫' }, { id: 'stock-locations', label: 'Stock locations', icon: '⌗' }, { id: 'suppliers', label: 'Suppliers', icon: '♜' }] },
-  { group: 'ADMINISTRATION', items: [{ id: 'settings', label: 'Settings', icon: '⚙' }, { id: 'audit-logs', label: 'Activity log', icon: '≋' }] },
+  { group: 'MANAGEMENT', items: [{ id: 'products', label: 'Products', icon: '▤' }, { id: 'categories', label: 'Categories', icon: '▧' }, { id: 'units', label: 'Units', icon: '◫' }, { id: 'stock-locations', label: 'Stock locations', icon: '⌗' }, { id: 'suppliers', label: 'Suppliers', icon: '♜' }, { id: 'audit-logs', label: 'Activity log', icon: '≋' }] },
+];
+
+const WORKSPACE_MENU_ITEMS = [
+  { id: 'business', label: 'Business profile & logo', desc: 'Edit profile, website & PNG/JPEG logo', icon: '▦' },
+  { id: 'branches', label: 'Branches', desc: 'Store branches & primary location', icon: '⌖' },
+  { id: 'payment-accounts', label: 'Wallets & accounts', desc: 'Receiving wallets & focal approvers', icon: '▣' },
+  { id: 'members', label: 'Team & access', desc: 'Invite staff & assign roles', icon: '♙' },
+  { id: 'settings', label: 'Business settings', desc: 'Timezone, defaults & stock rules', icon: '⚙' },
 ];
 
 const RESOURCES = {
@@ -60,7 +70,10 @@ const RESOURCES = {
 };
 
 function f(key, label, extra = {}) { return { key, label, ...extra }; }
-const TITLES = Object.fromEntries(NAV.flatMap((g) => g.items.map((i) => [i.id, i.label])));
+const TITLES = {
+  ...Object.fromEntries(NAV.flatMap((g) => g.items.map((i) => [i.id, i.label]))),
+  ...Object.fromEntries(WORKSPACE_MENU_ITEMS.map((i) => [i.id, i.label])),
+};
 const money = (value, currency = 'PKR') => formatMoney(value, currency);
 const nice = (value) => (value == null || value === '' ? '—' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : typeof value === 'object' ? JSON.stringify(value) : String(value));
 const date = (value) => (value ? new Date(value).toLocaleString() : '—');
@@ -123,7 +136,11 @@ export default function Dashboard({ token, signOut }) {
   const [stockForm, setStockForm] = useState({ adjustment_type: 'ADD', quantity: '', reason: '' });
   const [onboard, setOnboard] = useState({ display_name: '', business_type: 'RETAIL', default_currency: 'PKR', timezone: 'Asia/Karachi', branch_name: 'Main Branch', city: '', province: '' });
   const [lookups, setLookups] = useState({ categories: [], units: [], branches: [], unitsById: {} });
-  const [overviewSummary, setOverviewSummary] = useState({ orderCount: 0, salesTotal: 0, expenseCount: 0, expenseTotal: 0, productsCount: 0, customersCount: 0, lowStockCount: 0 });
+  const [logoUrl, setLogoUrl] = useState('');
+  const [overviewRefreshKey, setOverviewRefreshKey] = useState(0);
+  const [profileMenuAnchor, setProfileMenuAnchor] = useState(null); // 'header' | 'sidebar' | null
+  const headerProfileRef = useRef(null);
+  const sidebarProfileRef = useRef(null);
   const [autoOpenCreate, setAutoOpenCreate] = useState(false);
   const [drillFilters, setDrillFilters] = useState(null);
   const [productThumbs, setProductThumbs] = useState({});
@@ -177,34 +194,37 @@ export default function Dashboard({ token, signOut }) {
 
   useEffect(() => { loadBusinessInfo(); }, [loadBusinessInfo]);
 
-  const loadOverviewSummary = useCallback(async () => {
-    if (!businessId || page !== 'overview' || !business) return;
-    try {
-      const canExp = ['OWNER', 'MANAGER'].includes(business.my_role);
-      const [ordRes, prodRes, custRes, expRes] = await Promise.all([
-        request('orders', { query: { limit: 100 } }),
-        request('catalog/products', { query: { limit: 100 } }),
-        request('parties/customers', { query: { limit: 100 } }),
-        canExp ? request('expenses', { query: { limit: 100 } }) : Promise.resolve({ data: [] }),
-      ]);
-      const completedOrders = (ordRes.data || []).filter((o) => o.transaction_status !== 'CANCELLED');
-      const recordedExpenses = (expRes.data || []).filter((e) => e.transaction_status === 'RECORDED');
-      const lowStockCount = (prodRes.data || []).filter((p) => p.track_inventory && Number(p.current_stock) <= Number(p.low_stock_threshold)).length;
-      setOverviewSummary({
-        orderCount: completedOrders.length,
-        salesTotal: completedOrders.reduce((acc, o) => acc + Number(o.amount || 0), 0),
-        expenseCount: recordedExpenses.length,
-        expenseTotal: recordedExpenses.reduce((acc, e) => acc + Number(e.amount || 0), 0),
-        productsCount: (prodRes.data || []).length,
-        customersCount: (custRes.data || []).length,
-        lowStockCount,
-      });
-    } catch {
-      // keep existing overview state
+  useEffect(() => {
+    const logoKey = settings?.preferences?.logo_s3_key || business?.logo_s3_key;
+    if (!logoKey || !token || !businessId) {
+      setLogoUrl('');
+      return;
     }
-  }, [businessId, page, business, request]);
+    let active = true;
+    fetchPresignedView(logoKey, { token, businessId })
+      .then((url) => { if (active) setLogoUrl(url || ''); })
+      .catch(() => { if (active) setLogoUrl(''); });
+    return () => { active = false; };
+  }, [settings?.preferences?.logo_s3_key, business?.logo_s3_key, token, businessId]);
 
-  useEffect(() => { loadOverviewSummary(); }, [loadOverviewSummary]);
+  useEffect(() => {
+    if (!profileMenuAnchor) return;
+    const onDown = (e) => {
+      const container = profileMenuAnchor === 'header' ? headerProfileRef.current : sidebarProfileRef.current;
+      if (container && !container.contains(e.target)) {
+        setProfileMenuAnchor(null);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setProfileMenuAnchor(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [profileMenuAnchor]);
 
   const config = RESOURCES[page];
   const loadRows = useCallback(async () => {
@@ -241,7 +261,7 @@ export default function Dashboard({ token, signOut }) {
     if (config) await loadRows();
     else {
       await loadBusinessInfo();
-      await loadOverviewSummary();
+      setOverviewRefreshKey((k) => k + 1);
     }
   };
   const openCreate = () => {
@@ -354,13 +374,6 @@ export default function Dashboard({ token, signOut }) {
   const canWriteOrders = ['OWNER', 'MANAGER', 'CASHIER'].includes(business?.my_role);
   const canViewWallets = canManageExpenses || Boolean(business?.my_can_approve_payments);
 
-  const stats = useMemo(() => [
-    { label: 'Active orders', value: String(overviewSummary.orderCount), sub: `${formatMoney(overviewSummary.salesTotal, business?.default_currency)} sales`, icon: '🧾' },
-    { label: canManageExpenses ? 'Recorded expenses' : 'Products', value: canManageExpenses ? String(overviewSummary.expenseCount) : String(overviewSummary.productsCount), sub: canManageExpenses ? formatMoney(overviewSummary.expenseTotal, business?.default_currency) : 'Catalogue items', icon: canManageExpenses ? '💸' : '▤' },
-    { label: 'Low stock alerts', value: String(overviewSummary.lowStockCount), sub: `${overviewSummary.productsCount} products · ${overviewSummary.customersCount} customers`, icon: '⚠', onClick: () => { navTo('products'); setLowStockOnly(true); } },
-    { label: 'Your access', value: business?.my_role || '—', sub: business?.my_branch_id ? 'Branch-scoped' : 'All branches', icon: '♙' },
-  ], [overviewSummary, business, canManageExpenses]);
-
   const navTo = (id, openCreateDrawer = false) => {
     setPage(id);
     setError('');
@@ -370,6 +383,7 @@ export default function Dashboard({ token, signOut }) {
     setLowStockOnly(false);
     setAutoOpenCreate(openCreateDrawer);
     setDrillFilters(null);
+    setProfileMenuAnchor(null);
   };
   const drillDown = (targetPage, filters) => {
     setPage(targetPage);
@@ -422,20 +436,204 @@ export default function Dashboard({ token, signOut }) {
     </div>
   );
 
+  const renderProfileMenu = (placement) => (
+    <div
+      className={`absolute z-40 w-80 rounded-2xl border border-neutral-800 bg-[#0d0d0d] p-3 shadow-2xl shadow-black/80 ${
+        placement === 'header' ? 'right-0 top-full mt-2' : 'bottom-full left-0 mb-2'
+      }`}
+    >
+      <div className="flex items-center gap-3 rounded-xl border border-neutral-800/80 bg-neutral-950 p-3">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-700 bg-neutral-900">
+          {logoUrl ? (
+            <img src={logoUrl} alt={business?.display_name || 'Business logo'} className="h-full w-full object-cover" />
+          ) : (
+            <span className="text-base font-black text-saffron">{business?.display_name?.[0]?.toUpperCase() || user?.name?.[0]?.toUpperCase() || 'K'}</span>
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold text-white">{business?.display_name || 'Workspace'}</p>
+          <p className="truncate text-xs text-neutral-400">{user?.name} · {business?.my_role || 'Member'}</p>
+          <p className="truncate text-[11px] text-neutral-500">{user?.email}</p>
+        </div>
+      </div>
+
+      {businesses.length > 1 && (
+        <div className="mt-2.5 rounded-xl border border-neutral-800/80 bg-neutral-950 px-3 py-2">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Switch workspace</p>
+          <select
+            className="mt-1 w-full bg-transparent text-xs font-semibold text-white outline-none"
+            value={businessId}
+            onChange={(e) => {
+              switchBusiness(e.target.value);
+              setProfileMenuAnchor(null);
+            }}
+          >
+            {businesses.map((b) => (
+              <option className="bg-neutral-900" key={b.id} value={b.id}>{b.display_name}</option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div className="mt-3">
+        <p className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-[.18em] text-neutral-500">Workspace options</p>
+        <div className="space-y-1">
+          {WORKSPACE_MENU_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navTo(item.id)}
+              className={`flex w-full items-start gap-3 rounded-xl px-3 py-2 text-left transition ${
+                page === item.id
+                  ? 'bg-[#251a0b] text-saffron'
+                  : 'text-neutral-200 hover:bg-neutral-900'
+              }`}
+            >
+              <span className="mt-0.5 w-4 shrink-0 text-center text-sm text-saffron">{item.icon}</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold">{item.label}</p>
+                <p className="text-[11px] text-neutral-500">{item.desc}</p>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-3 border-t border-neutral-800 pt-2">
+        <button
+          type="button"
+          onClick={() => { setProfileMenuAnchor(null); signOut(); }}
+          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-red-300 transition hover:bg-red-950/40"
+        >
+          <span>↪</span>
+          <span>Sign out</span>
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-[#080808]">
       <div className="flex min-h-screen">
         <aside className="hidden w-64 shrink-0 border-r border-neutral-900 bg-[#0b0b0b] p-4 lg:flex lg:flex-col">
-          <div className="mb-8 flex items-center gap-2 px-2 pt-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-saffron text-lg font-black text-black">K</span><div><p className="text-lg font-extrabold leading-none">Karobar<span className="text-saffron">.</span></p><p className="mt-1 text-[10px] uppercase tracking-[.2em] text-neutral-500">Business workspace</p></div></div>
-          <div className="mb-5 rounded-xl border border-neutral-800 bg-neutral-950 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Current business</p><select className="mt-2 w-full truncate bg-transparent text-sm font-semibold outline-none" value={businessId} onChange={(e) => switchBusiness(e.target.value)}>{businesses.map((b) => <option className="bg-neutral-900" key={b.id} value={b.id}>{b.display_name}</option>)}</select><p className="mt-1 text-xs text-saffron">{business?.my_role || businesses.find((b) => b.id === businessId)?.my_role || 'Member'}</p></div>
-          <nav className="flex-1 space-y-6 overflow-y-auto">{visibleNav.map((group) => <div key={group.group}><p className="mb-2 px-3 text-[10px] font-bold tracking-[.18em] text-neutral-600">{group.group}</p><div className="space-y-1">{group.items.map((item) => <button type="button" key={item.id} onClick={() => navTo(item.id)} className={`nav-item ${page === item.id ? 'active' : ''}`}><span className="w-5 text-center text-base">{item.icon}</span>{item.label}</button>)}</div></div>)}</nav>
-          <div className="mt-5 border-t border-neutral-900 pt-4"><div className="truncate px-2 text-sm font-semibold">{user?.name}</div><div className="truncate px-2 text-xs text-neutral-500">{user?.email}</div><button type="button" onClick={() => signOut()} className="nav-item mt-3">↪ <span>Sign out</span></button></div>
+          <div className="mb-6 flex items-center gap-3 px-2 pt-2">
+            <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-saffron text-lg font-black text-black">
+              {logoUrl ? (
+                <img src={logoUrl} alt={business?.display_name || 'Logo'} className="h-full w-full object-cover" />
+              ) : (
+                <span>K</span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-base font-extrabold leading-none">
+                {business?.display_name || <>Karobar<span className="text-saffron">.</span></>}
+              </p>
+              <p className="mt-1 text-[10px] uppercase tracking-[.18em] text-neutral-500">
+                {business?.my_role || 'Workspace'}
+              </p>
+            </div>
+          </div>
+
+          <nav className="flex-1 space-y-6 overflow-y-auto">
+            {visibleNav.map((group) => (
+              <div key={group.group}>
+                <p className="mb-2 px-3 text-[10px] font-bold tracking-[.18em] text-neutral-600">{group.group}</p>
+                <div className="space-y-1">
+                  {group.items.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      onClick={() => navTo(item.id)}
+                      className={`nav-item ${page === item.id ? 'active' : ''}`}
+                    >
+                      <span className="w-5 text-center text-base">{item.icon}</span>
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
+
+          <div ref={sidebarProfileRef} className="relative mt-5 border-t border-neutral-900 pt-4">
+            <button
+              type="button"
+              onClick={() => setProfileMenuAnchor((prev) => (prev === 'sidebar' ? null : 'sidebar'))}
+              aria-expanded={profileMenuAnchor === 'sidebar'}
+              aria-label="Open workspace and profile menu"
+              className="flex w-full items-center gap-3 rounded-xl border border-neutral-800/80 bg-neutral-950 p-2.5 text-left transition hover:border-saffron/60"
+            >
+              <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full border border-neutral-700 bg-neutral-900 text-xs font-bold text-saffron">
+                {logoUrl ? (
+                  <img src={logoUrl} alt="Profile logo" className="h-full w-full object-cover" />
+                ) : (
+                  <span>{user?.name?.[0]?.toUpperCase() || 'U'}</span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-white">{user?.name}</p>
+                <p className="truncate text-[11px] text-neutral-500">Workspace &amp; profile</p>
+              </div>
+              <span className="text-xs text-neutral-500">⋮</span>
+            </button>
+            {profileMenuAnchor === 'sidebar' && renderProfileMenu('sidebar')}
+          </div>
         </aside>
 
         <main className="min-w-0 flex-1">
           <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-900 bg-[#080808]/95 px-4 py-3 backdrop-blur sm:px-7">
-            <div className="flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-xl bg-saffron font-black text-black lg:hidden">K</span><div><p className="text-sm font-bold">{TITLES[page] || 'Overview'}</p><p className="text-xs text-neutral-500">{business?.display_name || 'Your business'}</p></div></div>
-            <div className="flex items-center gap-2"><select className="max-w-[170px] rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-xs lg:hidden" value={page} onChange={(e) => navTo(e.target.value)}>{visibleNav.flatMap((g) => g.items).map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}</select><button type="button" className="btn-secondary px-3 py-2 text-xs" onClick={refresh}>↻ <span className="hidden sm:inline">Refresh</span></button><div className="hidden h-9 w-9 place-items-center rounded-full border border-neutral-700 bg-neutral-900 text-sm font-bold text-saffron sm:grid">{user?.name?.[0]?.toUpperCase() || 'U'}</div></div>
+            <div className="flex items-center gap-3">
+              <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-saffron font-black text-black lg:hidden">
+                {logoUrl ? (
+                  <img src={logoUrl} alt="Business logo" className="h-full w-full object-cover" />
+                ) : (
+                  'K'
+                )}
+              </span>
+              <div>
+                <p className="text-sm font-bold">{TITLES[page] || 'Overview'}</p>
+                <p className="text-xs text-neutral-500">{business?.display_name || 'Your business'}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                className="max-w-[160px] rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-xs lg:hidden"
+                value={NAV.flatMap((g) => g.items).some((i) => i.id === page) ? page : 'overview'}
+                onChange={(e) => navTo(e.target.value)}
+              >
+                {visibleNav.flatMap((g) => g.items).map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+              </select>
+              <button type="button" className="btn-secondary px-3 py-2 text-xs" onClick={refresh}>
+                ↻ <span className="hidden sm:inline">Refresh</span>
+              </button>
+              <div ref={headerProfileRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileMenuAnchor((prev) => (prev === 'header' ? null : 'header'))}
+                  aria-expanded={profileMenuAnchor === 'header'}
+                  aria-label="Open profile and workspace options"
+                  title="Profile & workspace options"
+                  className={`flex items-center gap-2 rounded-full border p-1 pr-2.5 transition ${
+                    profileMenuAnchor === 'header' || WORKSPACE_MENU_ITEMS.some((i) => i.id === page)
+                      ? 'border-saffron bg-[#251a0b]'
+                      : 'border-neutral-700 bg-neutral-900 hover:border-saffron/70'
+                  }`}
+                >
+                  <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-neutral-950 text-xs font-bold text-saffron">
+                    {logoUrl ? (
+                      <img src={logoUrl} alt="Business logo" className="h-full w-full object-cover" />
+                    ) : (
+                      <span>{business?.display_name?.[0]?.toUpperCase() || user?.name?.[0]?.toUpperCase() || 'U'}</span>
+                    )}
+                  </span>
+                  <span className="hidden text-xs font-semibold text-neutral-200 sm:inline">
+                    {user?.name?.split(' ')[0] || 'Profile'}
+                  </span>
+                  <span className="text-[10px] text-neutral-400">▾</span>
+                </button>
+                {profileMenuAnchor === 'header' && renderProfileMenu('header')}
+              </div>
+            </div>
           </header>
 
           <div className="mx-auto max-w-[1500px] p-4 sm:p-7">
@@ -443,72 +641,28 @@ export default function Dashboard({ token, signOut }) {
             {notice && <div className="mb-5 flex items-center justify-between rounded-xl border border-emerald-900/60 bg-emerald-950/20 p-3 text-sm text-emerald-300"><span>{notice}</span><button type="button" onClick={() => setNotice('')}>×</button></div>}
 
             {page === 'overview' && (
-              <div>
-                <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-                  <div>
-                    <p className="mb-2 text-xs font-bold uppercase tracking-[.2em] text-saffron">Your command centre</p>
-                    <h1 className="text-3xl font-extrabold sm:text-4xl">Good to see you, {user?.name?.split(' ')[0] || 'there'}.</h1>
-                    <p className="mt-2 text-sm text-neutral-400">Record sales orders, track expenses, and manage your catalogue from one workspace.</p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canWriteOrders && (
-                      <button type="button" className="btn text-sm" onClick={() => navTo('orders', true)}>＋ New order</button>
-                    )}
-                    {canManageExpenses && (
-                      <button type="button" className="btn-secondary text-sm" onClick={() => navTo('expenses', true)}>＋ Record expense</button>
-                    )}
-                    <span className="rounded-full border border-neutral-800 px-3 py-1.5 text-xs text-neutral-400">{business?.business_type?.replaceAll('_', ' ') || 'Business'} · {business?.default_currency || 'PKR'}</span>
-                  </div>
-                </div>
+              <OverviewPage
+                request={request}
+                token={token}
+                business={business}
+                user={user}
+                logoUrl={logoUrl}
+                canManageExpenses={canManageExpenses}
+                canWriteOrders={canWriteOrders}
+                onNavigate={navTo}
+                onDrillDown={drillDown}
+                refreshSignal={overviewRefreshKey}
+              />
+            )}
 
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  {stats.map((s) => (
-                    <div
-                      className={`panel p-5 ${s.onClick ? 'cursor-pointer transition hover:border-saffron/50' : ''}`}
-                      key={s.label}
-                      onClick={s.onClick}
-                    >
-                      <div className="flex items-center justify-between"><p className="text-sm text-neutral-400">{s.label}</p><span className="text-xl text-saffron">{s.icon}</span></div>
-                      <p className="mt-4 text-2xl font-extrabold">{s.value}</p>
-                      <p className="mt-1 text-xs text-neutral-500">{s.sub}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-6 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-                  <section className="panel p-5">
-                    <div className="flex items-center justify-between"><div><h2 className="font-bold">Workspace modules</h2><p className="mt-1 text-xs text-neutral-500">Available Phase 06 analytics, S3 media, wallets &amp; master data</p></div><span className="rounded-full bg-[#251a0b] px-3 py-1 text-xs font-semibold text-saffron">Phase 06</span></div>
-                    <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                      {[
-                        ...(canManageExpenses ? [['Earnings dashboard', 'dashboard-earnings', 'Sales vs cost vs expenses and estimated operating earnings']] : []),
-                        ...(canManageExpenses ? [['Spendings dashboard', 'dashboard-spendings', 'Daily spend line and category doughnut breakdown']] : []),
-                        ...(canViewWallets ? [['Wallets analytics', 'dashboard-wallets', 'Wallet receipts bar chart, distribution graph, and pending proof approvals']] : []),
-                        ['Orders insights', 'dashboard-orders', 'Daily order volume, value, and status distribution'],
-                        ['Wallets & accounts', 'payment-accounts', 'Configure store wallets/bank accounts and payment focal persons'],
-                        ['Orders (SALE)', 'orders', 'Create orders with payment screenshot verification & stock safety'],
-                        ...(canManageExpenses ? [['Expenses (EXPENSE)', 'expenses', 'Record business spend by fixed category']] : []),
-                        ['Transactions', 'transactions', 'Unified sales & expense ledger with date filters'],
-                        ['Products', 'products', 'Product catalogue, S3 images, stock levels and price history'],
-                        ['Activity log', 'audit-logs', 'Append-only audit trail of all business writes'],
-                      ].map(([title, id, desc]) => (
-                        <button type="button" key={id} onClick={() => navTo(id)} className="rounded-xl border border-neutral-800 bg-neutral-950 p-4 text-left transition hover:border-saffron/50">
-                          <p className="font-semibold">{title}<span className="float-right text-saffron">↗</span></p>
-                          <p className="mt-1 text-xs text-neutral-500">{desc}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                  <section className="panel p-5">
-                    <h2 className="font-bold">Business details</h2>
-                    <div className="mt-4 space-y-4 text-sm">
-                      {[['Business', business?.display_name], ['Business type', business?.business_type], ['Currency', business?.default_currency], ['Timezone', business?.timezone], ['Your role', business?.my_role]].map(([k, v]) => (
-                        <div className="flex justify-between gap-3 border-b border-neutral-900 pb-3" key={k}><span className="text-neutral-500">{k}</span><span className="text-right font-medium">{nice(v)}</span></div>
-                      ))}
-                    </div>
-                    <button type="button" onClick={() => navTo('business')} className="btn-secondary mt-5 w-full">Manage business profile</button>
-                  </section>
-                </div>
-              </div>
+            {page === 'product-insights' && (
+              <ProductInsightsPage
+                request={request}
+                token={token}
+                business={business}
+                onNavigate={navTo}
+                onError={setError}
+              />
             )}
 
             {page.startsWith('dashboard-') && (
@@ -535,7 +689,7 @@ export default function Dashboard({ token, signOut }) {
                 onNotice={setNotice}
                 autoOpenCreate={autoOpenCreate}
                 onClearAutoOpen={() => setAutoOpenCreate(false)}
-                onStockChanged={loadOverviewSummary}
+                onStockChanged={() => setOverviewRefreshKey((k) => k + 1)}
                 initialFilters={drillFilters}
               />
             )}
@@ -646,26 +800,22 @@ export default function Dashboard({ token, signOut }) {
             )}
 
             {page === 'business' && (
-              <section className="max-w-3xl">
-                <div className="mb-5"><p className="text-xs font-bold uppercase tracking-[.18em] text-saffron">Workspace</p><h1 className="mt-1 text-3xl font-extrabold">Business profile</h1><p className="mt-2 text-sm text-neutral-500">Update the identity and core settings of this business.</p></div>
-                <div className="panel p-5">
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault(); setSaving(true);
-                      try {
-                        const body = { display_name: form.display_name ?? business.display_name, legal_name: form.legal_name ?? business.legal_name ?? null, business_type: form.business_type ?? business.business_type, timezone: form.timezone ?? business.timezone };
-                        const r = await request('business', { method: 'PATCH', body });
-                        setBusiness(r.data); setNotice('Business profile updated.');
-                      } catch (err) { setError(err.message); } finally { setSaving(false); }
-                    }}
-                    className="grid gap-4 sm:grid-cols-2"
-                  >
-                    {[f('display_name', 'Display name', { required: true }), f('legal_name', 'Legal name'), f('business_type', 'Business type', { type: 'select', options: ['RETAIL', 'WHOLESALE', 'RETAIL_WHOLESALE', 'SERVICES', 'OTHER'] }), f('timezone', 'Timezone')].map((field) => <Field key={field.key} field={field} value={form[field.key] ?? business?.[field.key] ?? ''} onChange={(k, v) => setForm({ ...form, [k]: v })} />)}
-                    <button className="btn sm:col-span-2" disabled={saving || business?.my_role !== 'OWNER'}>{saving ? 'Saving…' : 'Save profile'}</button>
-                    {business?.my_role !== 'OWNER' && <p className="text-xs text-neutral-500 sm:col-span-2">Only the business owner can change these details.</p>}
-                  </form>
-                </div>
-              </section>
+              <BusinessProfilePage
+                business={business}
+                settings={settings}
+                user={user}
+                logoUrl={logoUrl}
+                token={token}
+                request={request}
+                onSaved={async (res) => {
+                  if (res?.business) setBusiness(res.business);
+                  if (res?.settings) setSettings(res.settings);
+                  if (res?.refresh) await loadBusinessInfo();
+                }}
+                onError={setError}
+                onNotice={setNotice}
+                onNavigate={navTo}
+              />
             )}
 
             {page === 'payment-accounts' && (

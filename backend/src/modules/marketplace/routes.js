@@ -40,9 +40,22 @@ router.get('/dashboard', async (req, res) => {
 
 router.get('/businesses', async (req, res) => {
   const parsed = paging(req, { q: t.string(100, { nullable: true }) });
-  res.json(await svc.listPublicBusinesses(req.ctx, {
+  const result = await svc.listPublicBusinesses(req.ctx, {
     q: parsed.values.q || null, limit: parsed.limit, offset: parsed.offset,
+  });
+  const data = await Promise.all((result.data || []).map(async (b) => {
+    let logoUrl = null;
+    if (b.logo_s3_key) {
+      try {
+        logoUrl = (await createPresignedView(req.app, { ...req.ctx, businessId: b.id, role: 'CUSTOMER' }, b.logo_s3_key)).view_url;
+      } catch {
+        logoUrl = null;
+      }
+    }
+    const { logo_s3_key: _ignored, ...rest } = b;
+    return { ...rest, logo_url: logoUrl };
   }));
+  res.json({ ...result, data });
 });
 
 router.get('/businesses/:slug', async (req, res) => {
@@ -61,6 +74,14 @@ router.get('/businesses/:slug', async (req, res) => {
   const publicProfile = Object.fromEntries(profileKeys
     .filter((key) => Object.hasOwn(prefs, key))
     .map((key) => [key, prefs[key]]));
+  let logoUrl = null;
+  if (prefs.logo_s3_key) {
+    try {
+      logoUrl = (await createPresignedView(req.app, { ...req.ctx, businessId: store.id, role: 'CUSTOMER' }, prefs.logo_s3_key)).view_url;
+    } catch {
+      logoUrl = null;
+    }
+  }
   res.json({ data: {
     id: store.id,
     slug: store.slug,
@@ -68,6 +89,7 @@ router.get('/businesses/:slug', async (req, res) => {
     business_type: store.business_type,
     default_currency: store.default_currency,
     created_at: store.created_at,
+    logo_url: logoUrl,
     public_profile: publicProfile,
     payment_accounts: paymentAccounts,
   } });

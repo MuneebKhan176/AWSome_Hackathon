@@ -36,6 +36,7 @@ async function listPublicBusinesses(ctx, query) {
             s.preferences->>'public_description' AS public_description,
             s.preferences->>'public_city' AS public_city,
             s.preferences->>'public_website' AS public_website,
+            s.preferences->>'logo_s3_key' AS logo_s3_key,
             (SELECT count(*)::int FROM products p WHERE p.business_id = b.id AND p.is_active = true) AS product_count
        FROM businesses b JOIN business_settings s ON s.business_id = b.id
       WHERE ${where} ORDER BY b.created_at DESC, b.display_name

@@ -38,12 +38,18 @@ export async function api(path, { method, body, token, businessId, query, header
 }
 
 const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const LOGO_ALLOWED_MIME = new Set(['image/jpeg', 'image/png']);
 
 export async function uploadMedia({ file, purpose, token, businessId }) {
   if (!file) throw new Error('Select an image file to upload');
   const contentType = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
-  if (!ALLOWED_IMAGE_MIME.has(contentType)) {
-    throw new Error('Only JPEG, PNG, and WebP images are supported');
+  const allowed = purpose === 'BUSINESS_LOGO' ? LOGO_ALLOWED_MIME : ALLOWED_IMAGE_MIME;
+  if (!allowed.has(contentType)) {
+    throw new Error(
+      purpose === 'BUSINESS_LOGO'
+        ? 'Business logo must be a PNG or JPEG image'
+        : 'Only JPEG, PNG, and WebP images are supported'
+    );
   }
   if (file.size <= 0 || file.size > 10 * 1024 * 1024) {
     throw new Error('Image file size must be between 1 byte and 10 MB');

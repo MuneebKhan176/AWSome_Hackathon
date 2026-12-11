@@ -7,6 +7,11 @@ const PURPOSE_CONFIG = {
     mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
     writeRoles: ['OWNER', 'MANAGER'],
   },
+  BUSINESS_LOGO: {
+    folder: 'logos',
+    mimeTypes: ['image/jpeg', 'image/png'],
+    writeRoles: ['OWNER'],
+  },
   PAYMENT_PROOF: {
     folder: 'payment-proofs',
     mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
@@ -26,7 +31,7 @@ const EXT_BY_MIME = {
   'application/pdf': 'pdf',
 };
 
-const VALID_FOLDERS = ['products', 'payment-proofs', 'receipts'];
+const VALID_FOLDERS = ['products', 'payment-proofs', 'receipts', 'logos'];
 
 function serviceUnavailable(msg) {
   return new AppError(503, msg, 'SERVICE_UNAVAILABLE');

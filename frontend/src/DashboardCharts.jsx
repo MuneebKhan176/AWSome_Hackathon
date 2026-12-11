@@ -734,3 +734,148 @@ export function WalletDistributionChart({ wallets = [], totalReceived = '0.0000'
     </div>
   );
 }
+
+export function RingBreakdownChart({
+  items = [],
+  centerLabel = 'Total',
+  centerValue = '0',
+  emptyText = 'No breakdown data yet.',
+  onSelectItem,
+}) {
+  const [hoverIdx, setHoverIdx] = useState(null);
+  const size = 196;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = 68;
+  const strokeW = 24;
+  const circumference = 2 * Math.PI * r;
+
+  const slices = useMemo(() => {
+    const valid = items.filter((it) => Number(it.value || 0) > 0);
+    const sum = valid.reduce((acc, it) => acc + Number(it.value || 0), 0);
+    if (sum <= 0) return [];
+    let offset = 0;
+    return valid.map((it, idx) => {
+      const val = Number(it.value || 0);
+      const pct = ((val / sum) * 100).toFixed(1);
+      const len = (val / sum) * circumference;
+      const slice = {
+        ...it,
+        idx,
+        pct,
+        color: it.color || DOUGHNUT_COLORS[idx % DOUGHNUT_COLORS.length],
+        len,
+        offset,
+      };
+      offset += len;
+      return slice;
+    });
+  }, [items, circumference]);
+
+  const hovered = hoverIdx != null ? slices[hoverIdx] : null;
+
+  if (!slices.length) {
+    return <div className="py-10 text-center text-sm text-neutral-500">{emptyText}</div>;
+  }
+
+  return (
+    <div className="grid items-center gap-5 sm:grid-cols-[200px_1fr]">
+      <div className="relative mx-auto flex h-[196px] w-[196px] items-center justify-center">
+        <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90">
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke="#181818" strokeWidth={strokeW} />
+          {slices.map((s) => (
+            <circle
+              key={s.id}
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill="none"
+              stroke={s.color}
+              strokeWidth={hoverIdx === s.idx ? strokeW + 5 : strokeW}
+              strokeDasharray={`${s.len} ${circumference}`}
+              strokeDashoffset={-s.offset}
+              className="cursor-pointer transition-all duration-150"
+              onMouseEnter={() => setHoverIdx(s.idx)}
+              onMouseLeave={() => setHoverIdx(null)}
+              onClick={() => onSelectItem?.(s)}
+            />
+          ))}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+            {hovered ? hovered.label : centerLabel}
+          </span>
+          <span className="mt-1 text-sm font-extrabold text-white">
+            {hovered ? (hovered.displayValue ?? hovered.value) : centerValue}
+          </span>
+          {hovered && <span className="mt-0.5 text-[11px] text-saffron">{hovered.pct}%</span>}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        {slices.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onMouseEnter={() => setHoverIdx(s.idx)}
+            onMouseLeave={() => setHoverIdx(null)}
+            onClick={() => onSelectItem?.(s)}
+            className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-xs transition ${
+              hoverIdx === s.idx
+                ? 'border-saffron/60 bg-neutral-900'
+                : 'border-neutral-800 bg-neutral-950 hover:border-neutral-700'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2 font-semibold text-neutral-200">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+              <span className="truncate">{s.label}</span>
+              {s.sub && <span className="shrink-0 text-neutral-500">({s.sub})</span>}
+            </span>
+            <span className="shrink-0 text-right">
+              <span className="font-bold text-white">{s.displayValue ?? s.value}</span>
+              <span className="ml-2 text-saffron">{s.pct}%</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function HorizontalBarPattern({ items = [], emptyText = 'No records to compare.', onSelectItem }) {
+  const maxVal = useMemo(() => Math.max(...items.map((it) => Number(it.value || 0)), 1), [items]);
+  if (!items.length) {
+    return <div className="py-10 text-center text-sm text-neutral-500">{emptyText}</div>;
+  }
+  return (
+    <div className="space-y-3">
+      {items.map((it, idx) => {
+        const val = Number(it.value || 0);
+        const widthPct = Math.max(val > 0 ? 4 : 0, Math.min(100, (val / maxVal) * 100));
+        const color = it.color || DOUGHNUT_COLORS[idx % DOUGHNUT_COLORS.length];
+        return (
+          <button
+            key={it.id}
+            type="button"
+            onClick={() => onSelectItem?.(it)}
+            className="block w-full rounded-xl border border-neutral-800/80 bg-neutral-950 p-3 text-left transition hover:border-saffron/50"
+          >
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="truncate font-semibold text-neutral-200">
+                {it.label}
+                {it.sub ? <span className="ml-2 font-normal text-neutral-500">{it.sub}</span> : null}
+              </span>
+              <span className="shrink-0 font-bold text-white">{it.displayValue ?? it.value}</span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-neutral-900">
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{ width: `${widthPct}%`, backgroundColor: color }}
+              />
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

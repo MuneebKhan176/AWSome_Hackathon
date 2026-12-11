@@ -6,6 +6,7 @@ const { writeAudit } = require('../../platform/audit');
 const { t, parseBody, parseQuery, requireUuidParam } = require('../../platform/http/validate');
 const { badRequest, conflict, notFound } = require('../../platform/http/errors');
 const { authenticated, tenant, requireRole } = require('../../platform/tenancy');
+const { assertTenantKey } = require('../../platform/storage/s3');
 const { WALLET_PROVIDERS } = require('../transactions/constants');
 const { bootstrapBusiness } = require('./bootstrap');
 
@@ -44,6 +45,7 @@ const publicPrefFields = {
   public_address: t.string(500, { nullable: true }),
   public_city: t.string(100, { nullable: true }),
   qr_s3_key: t.string(512, { nullable: true, pattern: /^[A-Za-z0-9/_.-]+$/, patternMessage: 'qr_s3_key has an invalid format' }),
+  logo_s3_key: t.string(512, { nullable: true, pattern: /^[A-Za-z0-9/_.-]+$/, patternMessage: 'logo_s3_key has an invalid format' }),
 };
 
 const paymentAccountFields = {
@@ -75,7 +77,7 @@ const settingsFields = {
   preferences: t.object(32768),
 };
 
-function validateSettingsPreferences(prefs) {
+function validateSettingsPreferences(prefs, businessId) {
   if (!prefs) return prefs;
   if (Object.prototype.hasOwnProperty.call(prefs, 'prototype')) {
     throw badRequest('preferences contains disallowed keys');
@@ -87,6 +89,13 @@ function validateSettingsPreferences(prefs) {
   }
   if (Object.keys(known).length) {
     Object.assign(next, parseBody(publicPrefFields, known, { partial: true }).values);
+  }
+  if (next.logo_s3_key) {
+    const checked = assertTenantKey(businessId, next.logo_s3_key, ['logos']);
+    if (!/\.(png|jpg)$/i.test(checked.key)) {
+      throw badRequest('Business logo must be a PNG or JPEG image');
+    }
+    next.logo_s3_key = checked.key;
   }
   if (Object.hasOwn(prefs, 'payment_accounts')) {
     const { values } = parseBody({
@@ -107,8 +116,11 @@ function validateSettingsPreferences(prefs) {
 router.get('/businesses', authenticated, async (req, res) => {
   const rows = await withUser(req.ctx.userId, async (c) => (await c.query(
     `SELECT b.id, b.slug, b.display_name, b.business_type, b.default_currency, b.timezone, b.status,
-            m.role_code AS my_role, m.branch_id AS my_branch_id
-       FROM business_memberships m JOIN businesses b ON b.id = m.business_id
+            m.role_code AS my_role, m.branch_id AS my_branch_id,
+            s.preferences->>'logo_s3_key' AS logo_s3_key
+       FROM business_memberships m
+       JOIN businesses b ON b.id = m.business_id
+       LEFT JOIN business_settings s ON s.business_id = b.id
       WHERE m.user_id = $1 AND m.status = 'ACTIVE'
       ORDER BY b.display_name`,
     [req.ctx.userId]
@@ -149,7 +161,13 @@ router.get('/business', tenant, async (req, res) => {
     const s = (await c.query('SELECT preferences FROM business_settings WHERE business_id = $1', [req.ctx.businessId])).rows[0];
     const focals = Array.isArray(s?.preferences?.payment_focal_user_ids) ? s.preferences.payment_focal_user_ids : [];
     const canApprove = req.ctx.role === 'OWNER' || focals.includes(req.ctx.userId);
-    return { ...row, my_role: req.ctx.role, my_branch_id: req.ctx.branchId, my_can_approve_payments: canApprove };
+    return {
+      ...row,
+      my_role: req.ctx.role,
+      my_branch_id: req.ctx.branchId,
+      my_can_approve_payments: canApprove,
+      logo_s3_key: s?.preferences?.logo_s3_key || null,
+    };
   });
   if (!result) throw notFound();
   res.json({ data: result });
@@ -193,7 +211,7 @@ router.patch('/business/settings', tenant, requireRole('OWNER'), async (req, res
       entityType: 'business_settings',
       transform: (values) => {
         if (values.preferences !== undefined) {
-          values.preferences = validateSettingsPreferences(values.preferences);
+          values.preferences = validateSettingsPreferences(values.preferences, req.ctx.businessId);
         }
       },
     }),
