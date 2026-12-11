@@ -1,24 +1,22 @@
-# Project handoff
+# Agent rules
 
-## Built
-- Landing page with sample track preview (not a working business feature)
-- Signup, login, JWT session, and welcome dashboard
-- `backend/Authentication_System/`: auth routes, controller, validators, and JWT middleware
-- `Database/`: shared PostgreSQL pool, IAM auth, migration runner, numbered SQL files
-- Frontend: React 19, Vite, Tailwind 4, hash routing; `/api` proxies to port 5000
+## Stable rules
+- Read order for a new chat: `Claude.md` → this file → `docs/progress/PHASE_STATUS.md` → current `docs/phases/PHASE-NN.md` → only the paths it names. Real paths: `docs/architecture/REPOSITORY_MAP.md`.
+- Stack (ADR-002): Express 5, CommonJS JavaScript, `pg`, numbered SQL in `Database/`. Do not introduce TypeScript/Prisma without a new ADR.
+- Do not modify `backend/Authentication_System/` or the frontend auth flow. `app_users.auth_subject` = JWT `sub` = `users.id`.
+- One modular monolith, two processes: `backend/server.js` (API) and `backend/worker.js` (worker).
+- Tenancy: every tenant table has `business_id` + `UNIQUE (business_id, id)`; children use composite `(business_id, x_id)` FKs. Every tenant query runs in `withTenant(req.ctx, ...)` **and** filters `business_id` explicitly. Never trust a client-supplied business id without the membership check in `platform/tenancy`.
+- New tables: enable RLS with a `tenant_isolation` policy and grant `karobar_app` only what it needs (no DELETE on business data; append-only tables get SELECT, INSERT).
+- Migrations: new numbered file per change; never edit an applied file (checksum enforced). Run one-off as the owner/master; the API/worker always use `karobar_app`.
+- Money `NUMERIC(19,4)`, quantities `NUMERIC(18,3)`, passed as strings; never JS float arithmetic for accounting. Instants `TIMESTAMPTZ`; business day in the business time zone (default Asia/Karachi).
+- Every write inserts an `audit_logs` row in the same transaction (`platform/audit`).
+- Validate all input at the boundary (`platform/http/validate.js`); reject unknown fields; parameterised SQL only; column names only from code.
+- Errors keep the `{ error }` response shape (plus `code`, `requestId`).
+- Never commit `.env`, AWS credentials, database passwords or private keys. Hackathon data must be clearly labelled SAMPLE; a person approves risky actions.
 
-## Not built / not verified
-- Business features (Orders, Customers, Growth, Team)
-- Password reset and integration tests
-- Live RDS connectivity and end-to-end auth are not yet verified
-
-## Coding rules
-- Auth uses the shared pool in `Database/db.js` and the `users` table.
-- Runtime DB identity is `karobar_app` with RDS IAM; never use the master user in the API.
-- Current auth needs `SELECT` and `INSERT` on `users`. Add a numbered migration and matching least-privilege grants if this changes.
-- Use parameterized SQL and validate all server inputs.
-- Keep email normalization consistent with the case-insensitive unique index.
-- Never commit `.env`, AWS credentials, database passwords, or private keys.
-- Hackathon: use clearly labelled sample data; a person approves risky actions.
-
-See [README.md](README.md) for setup and [backend/Authentication_System/README.md](backend/Authentication_System/README.md) for the auth contract.
+## Current Phase Constraints (Phase 03 — orders, purchasing, receiving, inventory)
+- Only these 11 tables: orders, order_items, purchase_orders, purchase_order_items, goods_receipts, goods_receipt_items, inventory_movements, inventory_balances, sales_returns, sales_return_items, idempotency_records → `Database/007_*.sql` onward.
+- Purchase order never changes stock; posted goods receipt does. Inventory movements are append-only; correct with reversal/adjustment.
+- Lock balances (`SELECT ... FOR UPDATE` or guarded UPDATE); no negative stock unless `business_settings.allow_negative_stock`.
+- Retriable POSTs accept `Idempotency-Key`; same key + different request hash → 409.
+- Do not build payments, journals or finance tables (Phase 04). Leave hook points only.

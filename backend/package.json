@@ -1,2 +1,19 @@
-{"name":"backend","private":true,"scripts":{"dev":"node --env-file=.env --watch server.js"},
-"dependencies":{"bcryptjs":"^3.0.2","express":"^5.1.0","express-rate-limit":"^7.5.0","jsonwebtoken":"^9.0.2"}}
+{
+  "name": "backend",
+  "private": true,
+  "scripts": {
+    "dev": "node --env-file=.env --watch server.js",
+    "worker": "node --env-file=.env --watch worker.js",
+    "start": "node server.js",
+    "start:worker": "node worker.js",
+    "seed:demo": "node --env-file=.env src/seeds/demo-business.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "check": "node --check server.js && node --check worker.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "jsonwebtoken": "^9.0.2"
+  }
+}
