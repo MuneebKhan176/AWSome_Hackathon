@@ -1,21 +1,24 @@
 # Project handoff
 
-## Built so far
-- Landing page with an interactive track preview (sample data only, no real feature behind it)
-- Signup, login, JWT session, welcome dashboard
-- `backend/Authentication_System/`: routes, controller, validators, middleware
-- `Database/`: pool with IAM auth, migration runner, numbered `.sql` files
-- `frontend/`: React 19, Vite, Tailwind 4, hash routing; `/api` is proxied to port 5000
+## Built
+- Landing page with sample track preview (not a working business feature)
+- Signup, login, JWT session, and welcome dashboard
+- `backend/Authentication_System/`: auth routes, controller, validators, and JWT middleware
+- `Database/`: shared PostgreSQL pool, IAM auth, migration runner, numbered SQL files
+- Frontend: React 19, Vite, Tailwind 4, hash routing; `/api` proxies to port 5000
 
-## Not built
-- The actual business features (Orders, Customers, Growth, People tracks)
-- Integration tests, deployment, password reset
-- Not yet verified against the live RDS database
+## Not built / not verified
+- Business features (Orders, Customers, Growth, Team)
+- Password reset and integration tests
+- Live RDS connectivity and end-to-end auth are not yet verified
 
-## Rules
-- New schema changes go in a new numbered, re-runnable `.sql` file
-- Parameterised SQL only; validate input on the server
-- Never commit `.env` or AWS keys
-- Hackathon: a person approves risky actions; use made-up, labelled data
+## Coding rules
+- Auth uses the shared pool in `Database/db.js` and the `users` table.
+- Runtime DB identity is `karobar_app` with RDS IAM; never use the master user in the API.
+- Current auth needs `SELECT` and `INSERT` on `users`. Add a numbered migration and matching least-privilege grants if this changes.
+- Use parameterized SQL and validate all server inputs.
+- Keep email normalization consistent with the case-insensitive unique index.
+- Never commit `.env`, AWS credentials, database passwords, or private keys.
+- Hackathon: use clearly labelled sample data; a person approves risky actions.
 
-Setup and commands are in README.md.
+See [README.md](README.md) for setup and [backend/Authentication_System/README.md](backend/Authentication_System/README.md) for the auth contract.
