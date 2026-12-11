@@ -94,3 +94,43 @@ export function statusBadgeClass(status) {
       return 'border-neutral-800 bg-neutral-900 text-neutral-300';
   }
 }
+
+// Dashboard status badge maps shared by OverviewPage and transaction views.
+export const STATUS_BADGE = Object.fromEntries(
+  SALE_STATUSES.map((status) => [status, statusBadgeClass(status)])
+);
+
+export const APPROVAL_BADGE = Object.fromEntries(
+  PAYMENT_APPROVAL_STATUSES.map((status) => [status, statusBadgeClass(status)])
+);
+
+// Keep the dashboard's timezone-specific date helper aligned with transaction forms.
+export function todayInTz(timezone = 'Asia/Karachi') {
+  return todayInputDate(timezone);
+}
+
+// Shift a YYYY-MM-DD calendar date without local-time or DST arithmetic issues.
+export function ymdShift(date, days) {
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(date));
+  if (!match || !Number.isInteger(days)) {
+    throw new TypeError('ymdShift expects a YYYY-MM-DD date and an integer day offset');
+  }
+
+  const value = new Date(Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3])
+  ));
+
+  // Reject invalid calendar dates such as 2026-02-31.
+  if (
+    value.getUTCFullYear() !== Number(match[1]) ||
+    value.getUTCMonth() !== Number(match[2]) - 1 ||
+    value.getUTCDate() !== Number(match[3])
+  ) {
+    throw new RangeError('ymdShift received an invalid calendar date');
+  }
+
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
