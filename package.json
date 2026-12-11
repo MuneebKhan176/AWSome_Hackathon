@@ -1,1 +1,19 @@
-{"name":"karobar","private":true,"workspaces":["backend","frontend","Database"],"scripts":{"backend":"npm run dev -w backend","frontend":"npm run dev -w frontend","db:test":"npm run test-connection -w Database","db:migrate":"npm run migrate -w Database"},"allowScripts":{"esbuild@0.25.12":true}}
+
+{
+  "name": "karobar",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend",
+    "Database"
+  ],
+  "scripts": {
+    "backend": "npm run dev -w backend",
+    "frontend": "npm run dev -w frontend",
+    "db:test": "npm run test-connection -w Database",
+    "db:migrate": "npm run migrate -w Database"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
+}

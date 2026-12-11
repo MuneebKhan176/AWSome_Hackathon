@@ -7,7 +7,7 @@ services:
       dockerfile: backend/Dockerfile
     image: karobar-backend:latest
     env_file:
-      - ./backend/.env.bootstrap
+      - ./backend/.env
     command: ["node", "Database/migrate.js"]
     restart: "no"
     volumes:
