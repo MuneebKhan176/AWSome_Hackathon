@@ -214,7 +214,7 @@ async function createMarketplaceOrder(ctx, business, body, idempotencyKey) {
       else hasIncompleteCost = true;
       snapshots.push({
         product_id: p.id, sku: p.sku, product_name: p.name, unit_code: p.unit_code,
-        quantity, stock_tracked: Boolean(p.track_inventory), selling_price,
+        quantity, stock_tracked: Boolean(p.track_inventory), selling_price: sellingPrice,
         catalog_selling_price: p.default_selling_price, cost_price: costPrice,
         has_cost_price: hasCost, line_total: lineTotal, line_cost_total: lineCost,
       });
