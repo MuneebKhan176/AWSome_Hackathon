@@ -10,9 +10,22 @@ function loadConfig(processRole, env = process.env) {
   const int = (name, fallback, min, max) => {
     const raw = str(name);
     if (raw === undefined) return fallback;
+    if (!/^-?\d+$/.test(raw)) {
+      errors.push(`${name} must be an integer between ${min} and ${max}`);
+      return fallback;
+    }
     const n = Number(raw);
     if (!Number.isInteger(n) || n < min || n > max) errors.push(`${name} must be an integer between ${min} and ${max}`);
     return n;
+  };
+  const bool = (name, fallback) => {
+    const raw = str(name);
+    if (raw === undefined) return fallback;
+    const low = raw.toLowerCase();
+    if (low === 'true') return true;
+    if (low === 'false') return false;
+    errors.push(`${name} must be true or false`);
+    return fallback;
   };
   const oneOf = (name, fallback, allowed) => {
     const v = str(name, fallback);
@@ -22,11 +35,53 @@ function loadConfig(processRole, env = process.env) {
   const url = (name) => {
     const v = str(name);
     if (v === undefined) return undefined;
-    try { new URL(v); } catch { errors.push(`${name} must be a valid URL`); }
+    try {
+      const parsed = new URL(v);
+      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('protocol');
+    } catch {
+      errors.push(`${name} must be a valid http/https URL`);
+    }
     return v;
   };
 
   const nodeEnv = oneOf('NODE_ENV', 'development', ['development', 'test', 'production']);
+  const dbPort = int('DB_PORT', 5432, 1, 65535);
+  const dbPoolMin = int('DB_POOL_MIN', 0, 0, 100);
+  const dbPoolMax = int('DB_POOL_MAX', 10, 1, 200);
+  if (dbPoolMin > dbPoolMax) errors.push('DB_POOL_MIN cannot exceed DB_POOL_MAX');
+  const dbConnectionTimeoutMs = int('DB_CONNECTION_TIMEOUT_MS', 8000, 500, 60000);
+
+  const defaultCurrency = str('DEFAULT_CURRENCY', 'PKR').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(defaultCurrency)) {
+    errors.push('DEFAULT_CURRENCY must be a 3-letter ISO currency code (e.g. PKR)');
+  }
+
+  const defaultTimezone = str('DEFAULT_BUSINESS_TIMEZONE', 'Asia/Karachi');
+  try {
+    if (defaultTimezone.length > 64) throw new Error();
+    new Intl.DateTimeFormat('en', { timeZone: defaultTimezone });
+  } catch {
+    errors.push('DEFAULT_BUSINESS_TIMEZONE must be a valid IANA time zone (e.g. Asia/Karachi)');
+  }
+
+  const corsAllowedOrigins = (str('CORS_ALLOWED_ORIGINS', '') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const origin of corsAllowedOrigins) {
+    try {
+      const parsed = new URL(origin);
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== origin) {
+        errors.push(`CORS_ALLOWED_ORIGINS contains invalid origin: ${origin}`);
+      }
+    } catch {
+      errors.push(`CORS_ALLOWED_ORIGINS contains invalid origin: ${origin}`);
+    }
+  }
+
+  const dbSslRaw = str('DB_SSL', 'true').toLowerCase();
+  if (!['true', 'false'].includes(dbSslRaw)) errors.push('DB_SSL must be true or false');
+
   const config = {
     processRole,
     nodeEnv,
@@ -38,15 +93,26 @@ function loadConfig(processRole, env = process.env) {
     logLevel: oneOf('LOG_LEVEL', 'info', LOG_LEVELS),
     appBaseUrl: url('APP_BASE_URL'),
     apiBaseUrl: url('API_BASE_URL'),
-    corsAllowedOrigins: (str('CORS_ALLOWED_ORIGINS', '') || '').split(',').map((s) => s.trim()).filter(Boolean),
+    corsAllowedOrigins,
     db: {
       host: str('DB_HOST'),
+      port: dbPort,
+      name: str('DB_NAME', 'postgres'),
       user: str('DB_USER'),
-      ssl: str('DB_SSL', 'true') !== 'false',
+      ssl: dbSslRaw !== 'false',
+      poolMin: dbPoolMin,
+      poolMax: dbPoolMax,
+      connectionTimeoutMs: dbConnectionTimeoutMs,
     },
     defaults: {
-      currency: str('DEFAULT_CURRENCY', 'PKR'),
-      timezone: str('DEFAULT_BUSINESS_TIMEZONE', 'Asia/Karachi'),
+      currency: defaultCurrency,
+      timezone: defaultTimezone,
+    },
+    operations: {
+      idempotencyRequired: bool('ORDERS_IDEMPOTENCY_REQUIRED', false),
+      idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24, 1, 8760),
+      defaultBranchRequired: bool('OPERATIONS_DEFAULT_BRANCH_REQUIRED', false),
+      allowNegativeStockDefault: bool('INVENTORY_ALLOW_NEGATIVE_DEFAULT', false),
     },
   };
 

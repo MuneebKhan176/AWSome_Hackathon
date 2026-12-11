@@ -1,8 +1,8 @@
 # Karobar, Redefined (KarobarPulse)
 
-AWSome Build Hackathon 1.0 (GIKI). React + Tailwind frontend, Node/Express API + background worker, PostgreSQL 17 on a **standard Amazon RDS for PostgreSQL DB instance**.
+AWSome Build Hackathon 1.0 (GIKI). React + Tailwind frontend, Node/Express API + background worker, PostgreSQL 17 on a **standard Amazon RDS for PostgreSQL DB instance**, using the 14-table **Reduced MVP Architecture** (ADR-003).
 
-**Current phase:** Phases 01-02 code complete (runtime contract, multi-tenant foundation, master data). Next: Phase 03 (orders and inventory). Status: [docs/progress/PHASE_STATUS.md](docs/progress/PHASE_STATUS.md).
+**Current phase:** Phases 01-03 code complete (runtime contract, multi-tenant foundation, master data, validation hardening, orders & expenses in `business_transactions`). Next: Phase 04 (simple stock on `products.current_stock`). Status: [docs/progress/PHASE_STATUS.md](docs/progress/PHASE_STATUS.md).
 
 ## Setup (Node.js 20.6+)
 
@@ -40,9 +40,10 @@ curl http://127.0.0.1:5000/api/health/ready
 ## Tests
 
 ```bash
-npm test -w backend                                   # unit tests (no database)
-# Tenant-isolation integration test: use the same master credentials from backend/.env
+npm test -w backend                                   # unit + mocked API validation tests (no database)
+# Database integration tests: use the same master credentials from backend/.env
 RUN_DB_TESTS=1 node --env-file=.env --test test/tenant-isolation.test.js   # from backend/
+RUN_DB_TESTS=1 node --env-file=.env --test test/transactions.test.js       # from backend/
 ```
 
 ## API
@@ -50,7 +51,7 @@ RUN_DB_TESTS=1 node --env-file=.env --test test/tenant-isolation.test.js   # fro
 Auth (existing, unchanged): `POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/me`.
 Health: `GET /api/health` (liveness) · `GET /api/health/ready` (database).
 
-Business routes need `Authorization: Bearer <token>`; tenant routes also need `X-Business-Id: <business uuid>` from `GET /api/businesses`.
+Business routes need `Authorization: Bearer <token>`; tenant routes also need `X-Business-Id: <business uuid>` from `GET /api/businesses`. Retriable transaction POSTs (`POST /api/orders`, `POST /api/expenses`) accept `Idempotency-Key`.
 
 | Area | Routes |
 |---|---|
@@ -58,9 +59,12 @@ Business routes need `Authorization: Bearer <token>`; tenant routes also need `X
 | Team | `/api/business/branches` · `/api/business/members` |
 | Catalogue | `/api/catalog/{categories,units,products,stock-locations}` · `GET /api/catalog/products/:id/price-history` |
 | Parties | `/api/parties/{customers,suppliers}` |
+| Orders (`SALE`) | `GET/POST /api/orders` · `GET /api/orders/:id` · `POST /api/orders/:id/{complete,payment,cancel}` |
+| Expenses (`EXPENSE`) | `GET /api/expenses/categories` · `GET/POST /api/expenses` · `GET /api/expenses/:id` · `POST /api/expenses/:id/{mark-paid,cancel}` |
+| Transactions | `GET /api/transactions` · `GET /api/transactions/:id` |
 | Audit | `GET /api/audit-logs` |
 
-Full contract, roles and fields: [docs/phases/PHASE-02.md](docs/phases/PHASE-02.md).
+Contracts, roles and validation rules: [docs/phases/PHASE-02.md](docs/phases/PHASE-02.md) and [docs/phases/PHASE-03.md](docs/phases/PHASE-03.md).
 
 ## Docker deployment (EC2 + Amazon RDS)
 
@@ -70,11 +74,11 @@ Three services from root `docker-compose.yml`: `frontend` (Nginx reverse proxy, 
 2. **There is only one PostgreSQL login identity in this application: the RDS master account.** API, worker and migrations use it. Do not create an application database user, configure IAM DB authentication, or use a second username.
 3. Before applying this change to an existing deployment, stop the old API so it releases any legacy database sessions: `docker compose stop backend`.
 4. `docker compose up -d --build`, then `docker compose ps -a` and `docker compose logs -f backend db-migrate`.
-5. The `db-migrate` service runs before the API and applies pending schema migrations. The application itself does not create, connect as, or depend on a separate application database login.
+5. The `db-migrate` service runs before the API and applies pending schema migrations (`001`–`008`). The application itself does not create, connect as, or depend on a separate application database login.
 6. Later changes: `git pull`, then `docker compose up -d --build`.
 
 Never open ports 5000 or 5432 publicly. The RDS master password is required in the private `backend/.env` because every process uses the master account. Never commit or share `.env`, AWS access keys or private keys (`*.pem`). **Security warning:** this grants the API and worker broad database privileges; use a restricted network, keep the secret private, and preserve tenant authorization and explicit tenant filters in application code.
 
 ## Project docs
 
-`Claude.md` (live handoff) → `Agents.md` (rules) → `docs/progress/PHASE_STATUS.md` → current `docs/phases/PHASE-NN.md`. Repository paths: [docs/architecture/REPOSITORY_MAP.md](docs/architecture/REPOSITORY_MAP.md).
+`Claude.md` (live handoff) → `Agents.md` (rules) → `docs/progress/PHASE_STATUS.md` → current `docs/phases/PHASE-NN.md`. Architecture decisions: [docs/decisions/ADR-003-reduced-mvp-schema.md](docs/decisions/ADR-003-reduced-mvp-schema.md). Repository paths: [docs/architecture/REPOSITORY_MAP.md](docs/architecture/REPOSITORY_MAP.md).

@@ -1,8 +1,9 @@
 const router = require('express').Router();
 const { resourceRouter } = require('../../platform/http/resource');
 const { withTenant } = require('../../platform/database');
-const { t, parsePaging, requireUuidParam, isUuid } = require('../../platform/http/validate');
+const { t, parseQuery, requireUuidParam } = require('../../platform/http/validate');
 const { badRequest, notFound, registerConflictMessages } = require('../../platform/http/errors');
+const { requireRole, ROLES } = require('../../platform/tenancy');
 
 registerConflictMessages({
   products_sku_unique: 'A product with this SKU already exists',
@@ -28,6 +29,25 @@ const fields = {
   is_active: t.bool(),
 };
 
+async function assertActiveRefs(c, businessId, { unit_id, category_id }) {
+  if (unit_id !== undefined) {
+    const unit = (await c.query(
+      'SELECT is_active FROM units_of_measure WHERE business_id = $1 AND id = $2',
+      [businessId, unit_id]
+    )).rows[0];
+    if (!unit) throw badRequest('Unit does not exist in this business');
+    if (!unit.is_active) throw badRequest('Unit is inactive');
+  }
+  if (category_id !== undefined && category_id !== null) {
+    const cat = (await c.query(
+      'SELECT is_active FROM product_categories WHERE business_id = $1 AND id = $2',
+      [businessId, category_id]
+    )).rows[0];
+    if (!cat) throw badRequest('Category does not exist in this business');
+    if (!cat.is_active) throw badRequest('Category is inactive');
+  }
+}
+
 const resource = resourceRouter({
   table: 'products',
   entityType: 'product',
@@ -37,17 +57,19 @@ const resource = resourceRouter({
   orderBy: 'name',
   active: { column: 'is_active', value: true },
   filters: {
-    category_id: { column: 'category_id', parse: (v) => { if (!isUuid(v)) throw badRequest('category_id must be a valid id'); return v; } },
+    category_id: { column: 'category_id', spec: t.uuid() },
   },
   createRoles: ['OWNER', 'MANAGER'],
   hooks: {
     beforeCreate: async (c, ctx, v) => {
+      await assertActiveRefs(c, ctx.businessId, v);
       if (v.low_stock_threshold === undefined) {
         const s = (await c.query('SELECT default_low_stock_threshold FROM business_settings WHERE business_id = $1', [ctx.businessId])).rows[0];
         if (s) v.low_stock_threshold = s.default_low_stock_threshold;
       }
     },
     beforeUpdate: async (c, ctx, v, before) => {
+      await assertActiveRefs(c, ctx.businessId, v);
       if (v.is_active === false && before.is_active) v.archived_at = new Date();
       if (v.is_active === true && !before.is_active) v.archived_at = null;
     },
@@ -63,9 +85,9 @@ const resource = resourceRouter({
   },
 });
 
-router.get('/:id/price-history', async (req, res) => {
+router.get('/:id/price-history', requireRole(...ROLES), async (req, res) => {
   const id = requireUuidParam(req.params.id);
-  const { limit, offset } = parsePaging(req.query);
+  const { limit, offset } = parseQuery({}, req.query);
   const rows = await withTenant(req.ctx, async (c) => {
     const exists = (await c.query('SELECT 1 FROM products WHERE business_id = $1 AND id = $2', [req.ctx.businessId, id])).rows[0];
     if (!exists) throw notFound();
@@ -73,11 +95,11 @@ router.get('/:id/price-history', async (req, res) => {
       `SELECT h.*, u.full_name AS changed_by_name FROM product_price_history h
          JOIN app_users u ON u.id = h.changed_by
         WHERE h.business_id = $1 AND h.product_id = $2
-        ORDER BY h.effective_at DESC LIMIT $3 OFFSET $4`,
-      [req.ctx.businessId, id, limit, offset]
+        ORDER BY h.effective_at DESC, h.id LIMIT $3 OFFSET $4`,
+      [req.ctx.businessId, id, limit + 1, offset]
     )).rows;
   });
-  res.json({ data: rows });
+  res.json({ data: rows.slice(0, limit), page: { limit, offset, hasMore: rows.length > limit } });
 });
 router.use('/', resource);
 

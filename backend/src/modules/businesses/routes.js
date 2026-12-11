@@ -11,13 +11,15 @@ const { bootstrapBusiness } = require('./bootstrap');
 const MAX_OWNED_BUSINESSES = 10;
 const BUSINESS_TYPES = ['RETAIL', 'WHOLESALE', 'RETAIL_WHOLESALE', 'SERVICES', 'OTHER'];
 
+const PHONE_PATTERN = /^(?=(?:.*\d){5,})[+0-9 ()-]{5,32}$/;
+
 const createFields = {
   display_name: t.string(160, { required: true, min: 2 }),
   legal_name: t.string(200, { nullable: true }),
   business_type: t.enumOf(BUSINESS_TYPES),
   default_currency: t.string(3, { transform: 'upper', pattern: /^[A-Z]{3}$/, patternMessage: 'default_currency must be a 3-letter code like PKR' }),
   timezone: t.timezone(),
-  branch_name: t.string(120),
+  branch_name: t.string(120, { min: 2 }),
   city: t.string(100, { nullable: true }),
   province: t.string(100, { nullable: true }),
 };
@@ -29,6 +31,18 @@ const updateFields = {
   timezone: t.timezone(),
 };
 
+const publicPrefFields = {
+  public_profile_enabled: t.bool(),
+  public_description: t.string(1000, { nullable: true }),
+  public_phone: t.string(32, { nullable: true, pattern: PHONE_PATTERN, patternMessage: 'public_phone has an invalid format' }),
+  public_email: t.email({ nullable: true }),
+  public_whatsapp: t.string(32, { nullable: true, pattern: PHONE_PATTERN, patternMessage: 'public_whatsapp has an invalid format' }),
+  public_website: t.url(500, { nullable: true }),
+  public_address: t.string(500, { nullable: true }),
+  public_city: t.string(100, { nullable: true }),
+  qr_s3_key: t.string(512, { nullable: true, pattern: /^[A-Za-z0-9/_.-]+$/, patternMessage: 'qr_s3_key has an invalid format' }),
+};
+
 const settingsFields = {
   timezone: t.timezone(),
   locale: t.string(12, { pattern: /^[a-z]{2}(-[A-Z]{2})?$/, patternMessage: 'locale must look like en-PK or ur-PK' }),
@@ -38,6 +52,20 @@ const settingsFields = {
   allow_negative_stock: t.bool(),
   preferences: t.object(8192),
 };
+
+function validateSettingsPreferences(prefs) {
+  if (!prefs) return prefs;
+  if (Object.prototype.hasOwnProperty.call(prefs, 'prototype')) {
+    throw badRequest('preferences contains disallowed keys');
+  }
+  const known = {};
+  for (const key of Object.keys(publicPrefFields)) {
+    if (Object.hasOwn(prefs, key)) known[key] = prefs[key];
+  }
+  if (!Object.keys(known).length) return prefs;
+  const { values } = parseBody(publicPrefFields, known, { partial: true });
+  return { ...prefs, ...values };
+}
 
 // Businesses the signed-in user actively belongs to (no business selected yet).
 router.get('/businesses', authenticated, async (req, res) => {
@@ -84,8 +112,9 @@ router.get('/business', tenant, async (req, res) => {
   res.json({ data: { ...row, my_role: req.ctx.role, my_branch_id: req.ctx.branchId } });
 });
 
-async function patchSingleton(req, { table, keyColumn, fields, entityType }) {
+async function patchSingleton(req, { table, keyColumn, fields, entityType, transform }) {
   const { values } = parseBody(fields, req.body, { partial: true });
+  if (transform) transform(values);
   return withTenant(req.ctx, async (c) => {
     const before = (await c.query(`SELECT * FROM ${table} WHERE ${keyColumn} = $1 FOR UPDATE`, [req.ctx.businessId])).rows[0];
     if (!before) throw notFound();
@@ -113,7 +142,19 @@ router.get('/business/settings', tenant, async (req, res) => {
 });
 
 router.patch('/business/settings', tenant, requireRole('OWNER'), async (req, res) => {
-  res.json({ data: await patchSingleton(req, { table: 'business_settings', keyColumn: 'business_id', fields: settingsFields, entityType: 'business_settings' }) });
+  res.json({
+    data: await patchSingleton(req, {
+      table: 'business_settings',
+      keyColumn: 'business_id',
+      fields: settingsFields,
+      entityType: 'business_settings',
+      transform: (values) => {
+        if (values.preferences !== undefined) {
+          values.preferences = validateSettingsPreferences(values.preferences);
+        }
+      },
+    }),
+  });
 });
 
 module.exports = router;

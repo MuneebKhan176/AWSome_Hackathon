@@ -9,6 +9,16 @@ registerConflictMessages({
   product_categories_not_self_parent: 'A category cannot be its own parent',
 });
 
+async function assertActiveParent(c, businessId, parentId) {
+  if (!parentId) return;
+  const parent = (await c.query(
+    'SELECT is_active FROM product_categories WHERE business_id = $1 AND id = $2',
+    [businessId, parentId]
+  )).rows[0];
+  if (!parent) throw badRequest('Parent category does not exist in this business');
+  if (!parent.is_active) throw badRequest('Parent category is inactive');
+}
+
 module.exports = resourceRouter({
   table: 'product_categories',
   entityType: 'product_category',
@@ -23,9 +33,14 @@ module.exports = resourceRouter({
   active: { column: 'is_active', value: true },
   createRoles: ['OWNER', 'MANAGER'],
   hooks: {
+    beforeCreate: async (c, ctx, v) => {
+      await assertActiveParent(c, ctx.businessId, v.parent_id);
+    },
     // Reject cycles: the new parent must not be this category or one of its descendants.
     beforeUpdate: async (c, ctx, v, before) => {
       if (!v.parent_id) return;
+      if (v.parent_id === before.id) throw badRequest('A category cannot be its own parent');
+      await assertActiveParent(c, ctx.businessId, v.parent_id);
       const { rows } = await c.query(
         `WITH RECURSIVE up AS (
            SELECT id, parent_id, 1 AS depth FROM product_categories WHERE business_id = $1 AND id = $2

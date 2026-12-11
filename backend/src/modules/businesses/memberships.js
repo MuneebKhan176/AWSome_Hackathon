@@ -34,6 +34,16 @@ router.get('/', requireRole('OWNER', 'MANAGER'), async (req, res) => {
   res.json({ data: rows });
 });
 
+async function assertActiveBranch(client, businessId, branchId) {
+  if (!branchId) return;
+  const branch = (await client.query(
+    'SELECT status FROM business_branches WHERE business_id = $1 AND id = $2',
+    [businessId, branchId]
+  )).rows[0];
+  if (!branch) throw badRequest('That branch does not exist in this business');
+  if (branch.status !== 'ACTIVE') throw badRequest('Cannot assign a member to an inactive branch');
+}
+
 // The person must already have signed up through the existing auth system.
 router.post('/', requireRole('OWNER'), async (req, res) => {
   const { values: v } = parseBody(addFields, req.body);
@@ -42,6 +52,7 @@ router.post('/', requireRole('OWNER'), async (req, res) => {
   const user = await resolveAppUser(account.sub);
 
   const member = await withTenant(req.ctx, async (c) => {
+    await assertActiveBranch(c, req.ctx.businessId, v.branch_id ?? null);
     const { rows } = await c.query(
       `INSERT INTO business_memberships (business_id, user_id, branch_id, role_code, status, invited_by, joined_at)
        VALUES ($1, $2, $3, $4, 'ACTIVE', $5, now()) RETURNING *`,
@@ -63,6 +74,9 @@ router.patch('/:id', requireRole('OWNER'), async (req, res) => {
       'SELECT * FROM business_memberships WHERE business_id = $1 AND id = $2 FOR UPDATE', [req.ctx.businessId, id]
     )).rows[0];
     if (!before) throw notFound();
+    if (v.branch_id !== undefined && v.branch_id !== null) {
+      await assertActiveBranch(c, req.ctx.businessId, v.branch_id);
+    }
 
     const stillActiveOwner = (v.role_code ?? before.role_code) === 'OWNER' && (v.status ?? before.status) === 'ACTIVE';
     if (before.role_code === 'OWNER' && before.status === 'ACTIVE' && !stillActiveOwner) {

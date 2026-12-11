@@ -4,7 +4,7 @@
 const express = require('express');
 const { withTenant } = require('../database');
 const { writeAudit } = require('../audit');
-const { parseBody, parsePaging, requireUuidParam } = require('./validate');
+const { t, parseBody, parseQuery, requireUuidParam } = require('./validate');
 const { forbidden, notFound } = require('./errors');
 const { requireRole, ROLES } = require('../tenancy');
 
@@ -17,6 +17,13 @@ function resourceRouter(cfg) {
     filters = {}, defaults, hooks = {}, extraFields = {},
   } = cfg;
   const router = express.Router();
+
+  const querySchema = {};
+  if (active) querySchema.include_inactive = { kind: 'boolString' };
+  if (searchColumns.length) querySchema.q = t.string(100, { nullable: true });
+  for (const [param, f] of Object.entries(filters)) {
+    querySchema[param] = f.spec || t.string(100);
+  }
 
   // Branch-restricted members only see rows of their branch.
   const branchClause = (ctx, params, alias = '') => {
@@ -31,20 +38,20 @@ function resourceRouter(cfg) {
   };
 
   router.get('/', requireRole(...readRoles), async (req, res) => {
-    const { limit, offset } = parsePaging(req.query);
+    const { limit, offset, values: qv } = parseQuery(querySchema, req.query);
     const params = [req.ctx.businessId];
     let where = 'business_id = $1';
     where += branchClause(req.ctx, params);
-    if (active && req.query.include_inactive !== 'true') {
+    if (active && !qv.include_inactive) {
       params.push(active.value);
       where += ` AND ${active.column} = $${params.length}`;
     }
     for (const [param, f] of Object.entries(filters)) {
-      if (req.query[param] === undefined) continue;
-      params.push(f.parse(req.query[param]));
+      if (qv[param] === undefined && req.query[param] === undefined) continue;
+      params.push(f.parse ? f.parse(req.query[param]) : qv[param]);
       where += ` AND ${f.column} = $${params.length}`;
     }
-    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    const q = typeof qv.q === 'string' ? qv.q : '';
     if (q && searchColumns.length) {
       params.push(`%${likeEscape(q)}%`);
       where += ` AND (${searchColumns.map((c) => `${c} ILIKE $${params.length}`).join(' OR ')})`;

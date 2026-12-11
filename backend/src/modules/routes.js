@@ -1,4 +1,4 @@
-// Mounts Phase 02 business modules under /api. Tenant routes require a verified
+// Mounts Phase 02-03 business modules under /api. Tenant routes require a verified
 // membership in the business named by the X-Business-Id header.
 const router = require('express').Router();
 const { tenant } = require('../platform/tenancy');
@@ -13,5 +13,8 @@ router.use('/catalog/products', tenant, require('./catalog/products'));
 router.use('/catalog/stock-locations', tenant, require('./catalog/stock-locations'));
 router.use('/parties/customers', tenant, require('./parties/customers'));
 router.use('/parties/suppliers', tenant, require('./parties/suppliers'));
+router.use('/orders', tenant, require('./transactions/orders'));
+router.use('/expenses', tenant, require('./transactions/expenses'));
+router.use('/transactions', tenant, require('./transactions/transactions'));
 
 module.exports = router;

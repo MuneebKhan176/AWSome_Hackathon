@@ -13,6 +13,12 @@ This project deliberately uses **only the RDS master database account**. The API
 
 Copy `backend/.env.example` to `backend/.env` and fill in the master username/password and RDS endpoint. Never commit or share the real env file.
 
+## Schema layout (14 SQL tables total, ADR-003)
+
+- Migrations `001`–`007`: 13 Phase 02 core, tenant, catalogue, and party tables (plus `schema_migrations` tracking table).
+- Migration `008_business_transactions.sql`: 14th and final business SQL table `business_transactions` (combined `SALE` orders and `EXPENSE` records with JSONB line snapshots, inline `idempotency_key`, `public_tracking_token`, `email_status`, and S3 keys).
+- Do not add `order_items`, `expenses`, `payments`, `inventory_movements`, `outbox_events`, `file_assets`, or `idempotency_records` tables. Phase 04 adds only `products.current_stock`.
+
 ## RDS networking and TLS
 
 - PostgreSQL 17, region `ap-southeast-2`, port `5432`, database `postgres`.
@@ -45,7 +51,7 @@ docker compose logs --tail=100 backend
 
 The `db-migrate` one-shot service uses the same `backend/.env` as the API. Compose waits for migrations to complete successfully before starting the API. Do not create a second bootstrap env file.
 
-The numbered migrations are tracked in `schema_migrations`. Migration 007 recreates tenant policies. The old application-role creation and grants migrations have been removed from the active migration set. The application does not depend on any second database login. An unused legacy role that may remain in an existing RDS instance is not used by this application.
+The numbered migrations are tracked in `schema_migrations`. Migration 007 recreates tenant policies, and migration 008 creates `business_transactions` with RLS enabled. The old application-role creation and grants migrations have been removed from the active migration set. The application does not depend on any second database login. An unused legacy role that may remain in an existing RDS instance is not used by this application.
 
 ## Important security trade-off
 

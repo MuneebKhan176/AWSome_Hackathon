@@ -4,7 +4,7 @@ const { registerConflictMessages } = require('../../platform/http/errors');
 
 registerConflictMessages({ customers_code_unique: 'A customer with this code already exists' });
 
-const PHONE = { pattern: /^[+0-9 ()-]{5,32}$/, patternMessage: 'phone has an invalid format' };
+const PHONE = { pattern: /^(?=(?:.*\d){5,})[+0-9 ()-]{5,32}$/, patternMessage: 'phone has an invalid format' };
 
 module.exports = resourceRouter({
   table: 'customers',
@@ -17,7 +17,7 @@ module.exports = resourceRouter({
     address: t.string(1000, { nullable: true }),
     // Explicit opt-in only; never inferred from having a phone number.
     marketing_consent: t.bool(),
-    preferred_language: t.string(12, { nullable: true }),
+    preferred_language: t.string(12, { nullable: true, pattern: /^[a-z]{2,3}(-[A-Z]{2})?$/, patternMessage: 'preferred_language must look like en, ur, or en-PK' }),
     notes: t.string(2000, { nullable: true }),
     status: t.enumOf(['ACTIVE', 'INACTIVE']),
   },

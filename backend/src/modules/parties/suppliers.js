@@ -14,7 +14,7 @@ module.exports = resourceRouter({
     supplier_code: t.string(40, { nullable: true, transform: 'upper' }),
     name: t.string(160, { required: true }),
     contact_name: t.string(120, { nullable: true }),
-    phone: t.string(32, { nullable: true, pattern: /^[+0-9 ()-]{5,32}$/, patternMessage: 'phone has an invalid format' }),
+    phone: t.string(32, { nullable: true, pattern: /^(?=(?:.*\d){5,})[+0-9 ()-]{5,32}$/, patternMessage: 'phone has an invalid format' }),
     email: t.email({ nullable: true }),
     address: t.string(1000, { nullable: true }),
     payment_terms_days: t.int(0, 365),

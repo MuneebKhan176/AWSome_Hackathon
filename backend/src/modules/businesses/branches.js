@@ -15,7 +15,7 @@ const fields = {
   city: t.string(100, { nullable: true }),
   province: t.string(100, { nullable: true }),
   postal_code: t.string(20, { nullable: true }),
-  phone: t.string(32, { nullable: true, pattern: /^[+0-9 ()-]{5,32}$/, patternMessage: 'phone has an invalid format' }),
+  phone: t.string(32, { nullable: true, pattern: /^(?=(?:.*\d){5,})[+0-9 ()-]{5,32}$/, patternMessage: 'phone has an invalid format' }),
   timezone: t.timezone(),
   is_primary: t.bool(),
   status: t.enumOf(['ACTIVE', 'INACTIVE']),
@@ -40,10 +40,20 @@ module.exports = resourceRouter({
   updateRoles: ['OWNER', 'MANAGER'],
   defaults: (ctx) => ({ timezone: ctx.timezone }),
   hooks: {
-    beforeCreate: async (c, ctx, v) => { if (v.is_primary) await clearOtherPrimary(c, ctx, null); },
+    beforeCreate: async (c, ctx, v) => {
+      if (v.is_primary && v.status === 'INACTIVE') {
+        throw badRequest('Primary branch must be active');
+      }
+      if (v.is_primary) await clearOtherPrimary(c, ctx, null);
+    },
     beforeUpdate: async (c, ctx, v, before) => {
+      const nextPrimary = v.is_primary ?? before.is_primary;
+      const nextStatus = v.status ?? before.status;
       if (before.is_primary && (v.is_primary === false || v.status === 'INACTIVE')) {
         throw badRequest('Make another branch primary before changing or deactivating the primary branch');
+      }
+      if (nextPrimary && nextStatus === 'INACTIVE') {
+        throw badRequest('An inactive branch cannot be made primary');
       }
       if (v.is_primary && !before.is_primary) {
         if (ctx.role !== 'OWNER') throw badRequest('Only an owner can change the primary branch');

@@ -91,6 +91,22 @@ test('tenant isolation (API + RLS)', { skip: !enabled && 'set RUN_DB_TESTS=1 wit
     assert.equal((await call(tokenA, 'PATCH', `/business/members/${owner.id}`, { status: 'REMOVED' }, bizA.id)).status, 400);
   });
 
+  await t.test('rejects invalid phone, unknown query params, and inactive branch/unit references', async () => {
+    const badPhone = await call(tokenA, 'POST', '/parties/customers', { display_name: 'Bad Phone', phone: '-----' }, bizA.id);
+    assert.equal(badPhone.status, 400);
+
+    const badQuery = await call(tokenA, 'GET', '/catalog/products?include_inactive=maybe', null, bizA.id);
+    assert.equal(badQuery.status, 400);
+
+    const unknownQuery = await call(tokenA, 'GET', '/catalog/products?foo=bar', null, bizA.id);
+    assert.equal(unknownQuery.status, 400);
+
+    const br2 = (await call(tokenA, 'POST', '/business/branches', { branch_code: 'INACT', name: 'Inactive Branch', status: 'INACTIVE' }, bizA.id)).body.data;
+    const tokenD = await signup('d');
+    const badMember = await call(tokenA, 'POST', '/business/members', { email: emails.d, role_code: 'STAFF', branch_id: br2.id }, bizA.id);
+    assert.equal(badMember.status, 400);
+  });
+
   await t.test('every write left an audit row', async () => {
     const r = await call(tokenA, 'GET', '/audit-logs', null, bizA.id);
     const actions = r.body.data.map((a) => a.action_key);

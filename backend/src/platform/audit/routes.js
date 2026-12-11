@@ -1,20 +1,23 @@
 const router = require('express').Router();
 const { withTenant } = require('../database');
-const { parsePaging, isUuid } = require('../http/validate');
-const { badRequest } = require('../http/errors');
+const { t, parseQuery } = require('../http/validate');
 const { requireRole } = require('../tenancy');
 
+const querySchema = {
+  entity_type: t.string(80, { nullable: true, pattern: /^[a-z0-9_]+$/, patternMessage: 'entity_type may use lowercase letters, digits and _' }),
+  entity_id: t.uuid({ nullable: true }),
+};
+
 router.get('/', requireRole('OWNER', 'MANAGER'), async (req, res) => {
-  const { limit, offset } = parsePaging(req.query);
+  const { limit, offset, values } = parseQuery(querySchema, req.query);
   const params = [req.ctx.businessId];
   let where = 'a.business_id = $1';
-  if (req.query.entity_type) {
-    params.push(String(req.query.entity_type).slice(0, 80));
+  if (values.entity_type) {
+    params.push(values.entity_type);
     where += ` AND a.entity_type = $${params.length}`;
   }
-  if (req.query.entity_id) {
-    if (!isUuid(req.query.entity_id)) throw badRequest('entity_id must be a valid id');
-    params.push(req.query.entity_id);
+  if (values.entity_id) {
+    params.push(values.entity_id);
     where += ` AND a.entity_id = $${params.length}`;
   }
   params.push(limit + 1, offset);

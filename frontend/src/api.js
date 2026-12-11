@@ -1,9 +1,15 @@
 const AUTH_PATHS = new Set(['signup', 'login', 'me']);
 
-export async function api(path, { method, body, token, businessId, query } = {}) {
+export async function api(path, { method, body, token, businessId, query, headers } = {}) {
   const cleanPath = path.replace(/^\/+/, '');
   const base = AUTH_PATHS.has(cleanPath) ? '/api/auth/' : '/api/';
-  const params = query ? new URLSearchParams(Object.entries(query).filter(([,v]) => v !== undefined && v !== null && v !== '').map(([k,v]) => [k,String(v)])) : null;
+  const params = query
+    ? new URLSearchParams(
+        Object.entries(query)
+          .filter(([, v]) => v !== undefined && v !== null && v !== '')
+          .map(([k, v]) => [k, String(v)])
+      )
+    : null;
   const url = base + cleanPath + (params?.size ? `?${params}` : '');
   let response;
   try {
@@ -13,6 +19,7 @@ export async function api(path, { method, body, token, businessId, query } = {})
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(businessId ? { 'X-Business-Id': businessId } : {}),
+        ...(headers || {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });

@@ -25,6 +25,7 @@ function fromPg(err) {
     case '23503': return badRequest(conflictMessages[err.constraint] || 'A referenced record does not exist in this business');
     case '23514': return badRequest(conflictMessages[err.constraint] || 'A value is outside the allowed range');
     case '23502': return badRequest(`${err.column || 'A required field'} is required`);
+    case '22021': case '22001': return badRequest('A text value contains invalid characters or is too long');
     case '22P02': case '22007': case '22008': case '22003': return badRequest('A value has the wrong format');
     case '42501': return forbidden(); // includes row-level security violations
     default: return null;
@@ -35,6 +36,7 @@ function fromPg(err) {
 function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-vars
   let e = err instanceof AppError ? err : (err.code && fromPg(err));
   if (!e && err.type === 'entity.parse.failed') e = badRequest('Invalid request body');
+  if (!e && err.type === 'entity.too.large') e = new AppError(413, 'Request payload is too large', 'PAYLOAD_TOO_LARGE');
   if (!e && err.status && err.status < 500) e = new AppError(err.status, 'Invalid request body', 'BAD_REQUEST');
   if (!e) {
     log.error('unhandled_error', { requestId: req.requestId, err });
