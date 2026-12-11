@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { loadConfig } = require('../src/config/env');
 
-const base = { JWT_SECRET: 'x'.repeat(40), DB_HOST: 'db', DB_USER: 'karobar_app', DB_PASSWORD: 'p' };
+const base = { JWT_SECRET: 'x'.repeat(40), DB_HOST: 'db', DB_USER: 'db_master', DB_PASSWORD: 'p' };
 
 test('accepts a minimal valid api config with defaults', () => {
   const c = loadConfig('api', base);
@@ -24,19 +24,16 @@ test('worker does not need JWT_SECRET', () => {
   assert.equal(loadConfig('worker', rest).serviceName, 'karobar-worker');
 });
 
-test('IAM auth requires AWS_REGION; production rejects master identity and plain TCP', () => {
-  assert.throws(() => loadConfig('api', { ...base, DB_PASSWORD: '' }), /AWS_REGION/);
-  assert.throws(() => loadConfig('api', { ...base, NODE_ENV: 'production', DB_USER: 'postgres' }), /master identity/);
+test('production accepts the configured master database identity and requires TLS', () => {
   assert.throws(() => loadConfig('api', { ...base, NODE_ENV: 'production', DB_SSL: 'false' }), /DB_SSL/);
 });
 
-test('production accepts the runtime role with IAM authentication', () => {
+test('production accepts the single master identity with password authentication', () => {
   const c = loadConfig('api', {
     ...base,
     NODE_ENV: 'production',
-    DB_PASSWORD: '',
-    AWS_REGION: 'ap-southeast-2',
+    DB_PASSWORD: 'master-password',
   });
-  assert.equal(c.db.user, 'karobar_app');
-  assert.equal(c.db.usesIamAuth, true);
+  assert.equal(c.db.user, 'db_master');
+  assert.equal(c.db.usesIamAuth, false);
 });
