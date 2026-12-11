@@ -1,6 +1,6 @@
 # Phase 02 — Tenant foundation, RDS and master data
 
-Status: CODE COMPLETE · RDS migration + console checks pending
+Status: CODE COMPLETE · RDS migration + console checks pending; master-only database connection
 
 ## Tables (13)
 Core/tenancy: `businesses`, `business_branches`, `app_users`, `business_memberships`, `business_settings`, `audit_logs`.
@@ -57,5 +57,5 @@ VPC with public + private subnets in two AZs; RDS SG allowing TCP 5432 only from
 
 ## Decisions / risks
 - See ADR-002 (stack, migrations, auth mapping, header tenancy).
-- Risk: migrations still run as the RDS master (documented one-off). Dedicated migrator role planned with Secrets Manager in Phase 10.
+- Database access decision: API, worker and migrations use the RDS master account from `backend/.env`. This increases the impact of application compromise; preserve explicit tenant authorization and filters.
 - Risk: `businesses.slug` is globally unique; slugs are generated with an id suffix so they never collide or reveal other tenants.
