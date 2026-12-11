@@ -59,8 +59,10 @@ function loadConfig(processRole, env = process.env) {
   if (!config.db.host) errors.push('DB_HOST is required');
   if (!config.db.user) errors.push('DB_USER is required');
   if (config.db.usesIamAuth && !config.awsRegion) errors.push('AWS_REGION is required when DB_PASSWORD is empty (IAM DB auth)');
+  // The API/worker intentionally reject the RDS master identity. The master
+  // credentials belong only in backend/.env.bootstrap for the one-shot migrator.
   if (config.isProduction && config.db.user && /^(postgres|admin|master)$/i.test(config.db.user)) {
-    errors.push('DB_USER looks like the RDS master user; the running API/worker must use karobar_app');
+    errors.push('DB_USER is the RDS master identity; use karobar_app for the API/worker and keep master credentials in .env.bootstrap');
   }
   if (config.isProduction && !config.db.ssl) errors.push('DB_SSL must be true in production');
 
