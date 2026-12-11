@@ -103,7 +103,7 @@ async function listConversations(ctx) {
   )).rows);
 }
 
-async function startConversation(ctx, targetBusinessId) {
+async function startConversation(ctx, targetBusinessId, targetOwnerUserId) {
   if (!targetBusinessId || targetBusinessId === ctx.businessId) throw badRequest('Choose a different organization');
   return withUserContext(ctx, async (client) => {
     const current = (await client.query(
@@ -122,9 +122,9 @@ async function startConversation(ctx, targetBusinessId) {
          JOIN app_users u ON u.id = m.user_id
         WHERE b.id = $1 AND b.status = 'ACTIVE'
           AND m.role_code = 'OWNER' AND m.status = 'ACTIVE'
-          AND m.user_id <> $2
-        ORDER BY m.joined_at NULLS LAST, m.created_at LIMIT 1`,
-      [targetBusinessId, ctx.userId]
+          AND m.user_id = $2 AND m.user_id <> $3
+        LIMIT 1`,
+      [targetBusinessId, targetOwnerUserId, ctx.userId]
     )).rows[0];
     if (!target) throw forbidden('That organization has no eligible owner to message');
 
@@ -151,6 +151,10 @@ async function startConversation(ctx, targetBusinessId) {
     );
     return { id: inserted.rows[0].id, created: true };
   });
+}
+
+async function assertCanAccessConversation(ctx, conversationId) {
+  return withUserContext(ctx, async (client) => assertConversation(client, ctx, conversationId));
 }
 
 async function listMessages(ctx, conversationId) {
@@ -228,4 +232,4 @@ async function mediaView(app, ctx, conversationId, key) {
   return { view_url: url, expires_in_seconds: 300 };
 }
 
-module.exports = { listOwners, listConversations, startConversation, listMessages, createMediaUpload, sendMessage, mediaView, MAX_MEDIA_BYTES };
+module.exports = { listOwners, listConversations, startConversation, listMessages, assertCanAccessConversation, createMediaUpload, sendMessage, mediaView, MAX_MEDIA_BYTES };

@@ -1,6 +1,6 @@
 const express = require('express');
 const { t, parseBody, parseQuery, requireUuidParam } = require('../backend/src/platform/http/validate');
-const { listOwners, listConversations, startConversation, listMessages, createMediaUpload, sendMessage, mediaView } = require('./service');
+const { listOwners, listConversations, startConversation, listMessages, assertCanAccessConversation, createMediaUpload, sendMessage, mediaView } = require('./service');
 
 const router = express.Router();
 
@@ -16,8 +16,8 @@ router.get('/conversations', async (req, res) => {
 });
 
 router.post('/conversations', async (req, res) => {
-  const { values } = parseBody({ business_id: t.uuid({ required: true }) }, req.body);
-  const result = await startConversation(req.ctx, values.business_id);
+  const { values } = parseBody({ business_id: t.uuid({ required: true }), owner_user_id: t.uuid({ required: true }) }, req.body);
+  const result = await startConversation(req.ctx, values.business_id, values.owner_user_id);
   res.status(result.created ? 201 : 200).json({ data: result });
 });
 
@@ -40,7 +40,7 @@ router.post('/conversations/:id/messages', async (req, res) => {
 router.post('/conversations/:id/media/presign', async (req, res) => {
   const id = requireUuidParam(req.params.id);
   // Confirm participant status before issuing a write URL.
-  await listMessages(req.ctx, id);
+  await assertCanAccessConversation(req.ctx, id);
   const { values } = parseBody({
     file_name: t.string(180, { required: true }),
     content_type: t.string(100, { required: true, transform: 'lower' }),

@@ -65,7 +65,7 @@ export default function LiveChat({ token, businessId, business, user, role, onEr
   const begin = async (owner) => {
     setStarting(true);
     try {
-      const result = await request('live-chat/conversations', { method: 'POST', body: { business_id: owner.business_id } });
+      const result = await request('live-chat/conversations', { method: 'POST', body: { business_id: owner.business_id, owner_user_id: owner.owner_user_id } });
       await loadConversations(true);
       setActiveId(result.data.id);
       setMobileList(false);
