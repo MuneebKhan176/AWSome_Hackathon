@@ -111,7 +111,7 @@ export function todayInTz(timezone = 'Asia/Karachi') {
 
 // Shift a YYYY-MM-DD calendar date without local-time or DST arithmetic issues.
 export function ymdShift(date, days) {
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(date));
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date));
   if (!match || !Number.isInteger(days)) {
     throw new TypeError('ymdShift expects a YYYY-MM-DD date and an integer day offset');
   }
