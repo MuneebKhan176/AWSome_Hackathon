@@ -3,28 +3,49 @@ import { api, fetchPresignedView, fetchPresignedViews, uploadMedia } from './api
 import OrdersPage from './OrdersPage';
 import ExpensesPage from './ExpensesPage';
 import TransactionsPage from './TransactionsPage';
-import DashboardsPage from './DashboardsPage';
+import AnalyticsPage from './AnalyticsPage';
 import OverviewPage from './OverviewPage';
 import BusinessProfilePage from './BusinessProfilePage';
-import ProductInsightsPage from './ProductInsightsPage';
+import { Seg } from './ui';
 import { WALLET_PROVIDERS, formatLabel, formatMoney } from './txUtils';
 import LiveChat from '../../Live Chat/frontend/LiveChat';
 
+const FINANCE_PAGES = ['expenses', 'transactions'];
+const CATALOG_PAGES = ['products', 'categories', 'units', 'stock-locations', 'suppliers'];
+
 const NAV = [
-  { group: 'MAIN', items: [{ id: 'overview', label: 'Overview', icon: '⌂' }] },
-  { group: 'COMMUNICATION', items: [{ id: 'live-chat', label: 'Messages', icon: '✉' }] },
-  { group: 'ANALYTICS', items: [{ id: 'dashboard-earnings', label: 'Earnings', icon: '◈' }, { id: 'dashboard-spendings', label: 'Spendings', icon: '◔' }, { id: 'dashboard-orders', label: 'Orders insights', icon: '▥' }, { id: 'dashboard-wallets', label: 'Wallets analytics', icon: '◩' }, { id: 'product-insights', label: 'Product insights', icon: '✦' }] },
-  { group: 'OPERATIONS', items: [{ id: 'orders', label: 'Orders', icon: '🧾' }, { id: 'expenses', label: 'Expenses', icon: '💸' }, { id: 'transactions', label: 'Transactions', icon: '⇄' }] },
-  { group: 'MANAGEMENT', items: [{ id: 'products', label: 'Products', icon: '▤' }, { id: 'categories', label: 'Categories', icon: '▧' }, { id: 'units', label: 'Units', icon: '◫' }, { id: 'stock-locations', label: 'Stock locations', icon: '⌗' }, { id: 'suppliers', label: 'Suppliers', icon: '♜' }, { id: 'audit-logs', label: 'Activity log', icon: '≋' }] },
+  {
+    group: '',
+    items: [
+      { id: 'overview', label: 'Overview', icon: '⌂' },
+      { id: 'analytics', label: 'Analytics', icon: '◈' },
+      { id: 'orders', label: 'Orders', icon: '🧾' },
+      { id: 'expenses', label: 'Finance', icon: '₨', match: FINANCE_PAGES },
+      { id: 'products', label: 'Catalog', icon: '▤', match: CATALOG_PAGES },
+      { id: 'live-chat', label: 'Messages', icon: '✉' },
+    ],
+  },
 ];
 
 const WORKSPACE_MENU_ITEMS = [
-  { id: 'business', label: 'Business profile & logo', desc: 'Edit profile, website & PNG/JPEG logo', icon: '▦' },
-  { id: 'branches', label: 'Branches', desc: 'Store branches & primary location', icon: '⌖' },
-  { id: 'payment-accounts', label: 'Wallets & accounts', desc: 'Receiving wallets & focal approvers', icon: '▣' },
-  { id: 'members', label: 'Team & access', desc: 'Invite staff & assign roles', icon: '♙' },
-  { id: 'settings', label: 'Business settings', desc: 'Timezone, defaults & stock rules', icon: '⚙' },
+  { id: 'business', label: 'Business profile', desc: 'Name, logo & website', icon: '▦' },
+  { id: 'branches', label: 'Branches', desc: 'Store locations', icon: '⌖' },
+  { id: 'payment-accounts', label: 'Wallets & accounts', desc: 'Receiving accounts & approvers', icon: '▣' },
+  { id: 'members', label: 'Team & access', desc: 'Staff and roles', icon: '♙' },
+  { id: 'settings', label: 'Settings', desc: 'Timezone & stock rules', icon: '⚙' },
+  { id: 'audit-logs', label: 'Activity log', desc: 'Recent changes', icon: '≋' },
 ];
+
+const CATALOG_TABS = [
+  { id: 'products', label: 'Products' },
+  { id: 'categories', label: 'Categories' },
+  { id: 'units', label: 'Units' },
+  { id: 'stock-locations', label: 'Stock locations' },
+  { id: 'suppliers', label: 'Suppliers' },
+];
+
+// Old links ("dashboard-earnings", "product-insights") now all land on the single Analytics page.
+const resolvePage = (id) => (id.startsWith('dashboard-') || id === 'product-insights' ? 'analytics' : id);
 
 const RESOURCES = {
   products: {
@@ -74,6 +95,8 @@ const RESOURCES = {
 function f(key, label, extra = {}) { return { key, label, ...extra }; }
 const TITLES = {
   ...Object.fromEntries(NAV.flatMap((g) => g.items.map((i) => [i.id, i.label]))),
+  ...Object.fromEntries(FINANCE_PAGES.map((id) => [id, 'Finance'])),
+  ...Object.fromEntries(CATALOG_PAGES.map((id) => [id, 'Catalog'])),
   ...Object.fromEntries(WORKSPACE_MENU_ITEMS.map((i) => [i.id, i.label])),
 };
 const money = (value, currency = 'PKR') => formatMoney(value, currency);
@@ -374,9 +397,9 @@ export default function Dashboard({ token, signOut }) {
 
   const canManageExpenses = ['OWNER', 'MANAGER'].includes(business?.my_role);
   const canWriteOrders = ['OWNER', 'MANAGER', 'CASHIER'].includes(business?.my_role);
-  const canViewWallets = canManageExpenses || Boolean(business?.my_can_approve_payments);
 
-  const navTo = (id, openCreateDrawer = false) => {
+  const navTo = (rawId, openCreateDrawer = false) => {
+    const id = resolvePage(rawId);
     setPage(id);
     setError('');
     setNotice('');
@@ -388,25 +411,24 @@ export default function Dashboard({ token, signOut }) {
     setProfileMenuAnchor(null);
   };
   const drillDown = (targetPage, filters) => {
-    setPage(targetPage);
+    setPage(resolvePage(targetPage));
     setError('');
     setNotice('');
     setAutoOpenCreate(false);
     setDrillFilters({ ...filters, _ts: Date.now() });
   };
+  const isActive = (item) => (item.match ? item.match.includes(page) : page === item.id);
+  // "Finance" opens Expenses for managers, Transactions for everyone else.
+  const navTarget = (item) => (item.id === 'expenses' && !canManageExpenses ? 'transactions' : item.id);
   const visibleNav = useMemo(() => NAV.map((g) => ({
     ...g,
-    items: g.items.filter((i) => {
-      if (i.id === 'live-chat' && business?.my_role !== 'OWNER') return false;
-      if ((i.id === 'expenses' || i.id === 'dashboard-spendings' || i.id === 'dashboard-earnings') && business?.my_role && !canManageExpenses) {
-        return false;
-      }
-      if (i.id === 'dashboard-wallets' && business?.my_role && !canViewWallets) {
-        return false;
-      }
-      return true;
-    }),
-  })), [business?.my_role, canManageExpenses, canViewWallets]);
+    items: g.items.filter((i) => !(i.id === 'live-chat' && business?.my_role !== 'OWNER')),
+  })), [business?.my_role]);
+  const activeNavItem = visibleNav.flatMap((g) => g.items).find(isActive);
+  const financeTabs = [
+    ...(canManageExpenses ? [{ id: 'expenses', label: 'Expenses' }] : []),
+    { id: 'transactions', label: 'All transactions' },
+  ];
 
   const displayColumns = config?.columns || [];
   const canCreateResource = useMemo(() => {
@@ -537,24 +559,17 @@ export default function Dashboard({ token, signOut }) {
             </div>
           </div>
 
-          <nav className="flex-1 space-y-6 overflow-y-auto">
-            {visibleNav.map((group) => (
-              <div key={group.group}>
-                <p className="mb-2 px-3 text-[10px] font-bold tracking-[.18em] text-neutral-600">{group.group}</p>
-                <div className="space-y-1">
-                  {group.items.map((item) => (
-                    <button
-                      type="button"
-                      key={item.id}
-                      onClick={() => navTo(item.id)}
-                      className={`nav-item ${page === item.id ? 'active' : ''}`}
-                    >
-                      <span className="w-5 text-center text-base">{item.icon}</span>
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          <nav className="flex-1 space-y-1 overflow-y-auto">
+            {visibleNav.flatMap((g) => g.items).map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                onClick={() => navTo(navTarget(item))}
+                className={`nav-item ${isActive(item) ? 'active' : ''}`}
+              >
+                <span className="w-5 text-center text-base">{item.icon}</span>
+                {item.label}
+              </button>
             ))}
           </nav>
 
@@ -599,12 +614,12 @@ export default function Dashboard({ token, signOut }) {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {business?.my_role === 'OWNER' && <button type="button" onClick={() => navTo('live-chat')} aria-label="Open messages" title="Messages" className={`relative rounded-xl border px-3 py-2 text-sm transition ${page === 'live-chat' ? 'border-saffron bg-[#251a0b] text-saffron' : 'border-neutral-700 bg-neutral-950 text-neutral-200 hover:border-saffron/60'}`}>✉ <span className="hidden sm:inline">Messages</span></button>}
               <select
                 className="max-w-[160px] rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-xs lg:hidden"
-                value={NAV.flatMap((g) => g.items).some((i) => i.id === page) ? page : 'overview'}
-                onChange={(e) => navTo(e.target.value)}
+                value={activeNavItem ? activeNavItem.id : ''}
+                onChange={(e) => navTo(navTarget(visibleNav.flatMap((g) => g.items).find((i) => i.id === e.target.value) || { id: e.target.value }))}
               >
+                {!activeNavItem && <option value="">{TITLES[page] || 'Menu'}</option>}
                 {visibleNav.flatMap((g) => g.items).map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
               </select>
               <button type="button" className="btn-secondary px-3 py-2 text-xs" onClick={refresh}>
@@ -661,25 +676,13 @@ export default function Dashboard({ token, signOut }) {
               />
             )}
 
-            {page === 'product-insights' && (
-              <ProductInsightsPage
+            {page === 'analytics' && (
+              <AnalyticsPage
                 request={request}
                 token={token}
                 business={business}
-                onNavigate={navTo}
-                onError={setError}
-              />
-            )}
-
-            {page.startsWith('dashboard-') && (
-              <DashboardsPage
-                request={request}
-                token={token}
-                business={business}
-                activeTab={page.replace('dashboard-', '')}
-                onTabChange={(tab) => navTo(`dashboard-${tab}`)}
                 onDrillDown={drillDown}
-                onOpenProducts={() => navTo('products')}
+                onNavigate={navTo}
                 onError={setError}
                 onNotice={setNotice}
               />
@@ -699,6 +702,8 @@ export default function Dashboard({ token, signOut }) {
                 initialFilters={drillFilters}
               />
             )}
+
+            {FINANCE_PAGES.includes(page) && financeTabs.length > 1 && <div className="mb-4"><Seg options={financeTabs} value={page} onChange={(id) => navTo(id)} /></div>}
 
             {page === 'expenses' && (
               <ExpensesPage
@@ -725,8 +730,9 @@ export default function Dashboard({ token, signOut }) {
 
             {config && (
               <section>
-                <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-                  <div><p className="mb-1 text-xs font-bold uppercase tracking-[.18em] text-saffron">Manage your business</p><h1 className="text-3xl font-extrabold">{config.title}</h1><p className="mt-1 text-sm text-neutral-500">Create, search, review and update {config.title.toLowerCase()}.</p></div>
+                {CATALOG_PAGES.includes(page) && <div className="mb-4 overflow-x-auto"><Seg options={CATALOG_TABS} value={page} onChange={(id) => navTo(id)} /></div>}
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+                  <h1 className="text-2xl font-extrabold sm:text-3xl">{config.title}</h1>
                   {canCreateResource && <button type="button" className="btn" onClick={openCreate}>＋ Add {config.singular}</button>}
                 </div>
                 <div className="panel overflow-hidden">

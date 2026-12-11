@@ -20,3 +20,18 @@ button { cursor: pointer; }
 .data-table th { @apply border-b border-neutral-800 px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-neutral-500; }
 .data-table td { @apply border-b border-neutral-900 px-4 py-3.5 text-neutral-300; }
 .data-table tr:last-child td { @apply border-b-0; }
+
+/* ── Dashboard redesign additions ───────────────────────────── */
+.seg { @apply inline-flex items-center gap-0.5 rounded-xl border border-neutral-800 bg-neutral-950 p-1; }
+.seg-btn { @apply rounded-lg px-3 py-1.5 text-xs font-bold text-neutral-400 transition hover:text-white; }
+.seg-btn.active { @apply bg-saffron text-black; }
+.stat-card { @apply relative block w-full overflow-hidden rounded-2xl border border-neutral-800 bg-[#101010] p-4 text-left transition; }
+.stat-click { @apply cursor-pointer hover:-translate-y-0.5 hover:border-saffron/50; }
+.stat-hero { background: linear-gradient(160deg, #1d1407 0%, #101010 62%); @apply border-saffron/30; }
+.hero-glow { background: radial-gradient(900px 260px at 85% -20%, rgba(255, 153, 0, 0.22), transparent 60%), linear-gradient(180deg, #121212, #0c0c0c); }
+.fade-in { animation: fade-in .35s ease both; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #262626; border-radius: 8px; }
+.nav-item { position: relative; }
+.nav-item.active::before { content: ""; position: absolute; left: -16px; top: 20%; bottom: 20%; width: 3px; border-radius: 0 3px 3px 0; background: #ff9900; }
