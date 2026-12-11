@@ -14,16 +14,23 @@ The marketplace is the customer-facing discovery and purchasing surface. Custome
 - **Separation from ERP:** marketplace purchase records are integrated with the business's transaction/order domain without allowing a customer to use business-owner endpoints.
 
 ## 3. API & Endpoints
-Mounted under `/api/marketplace`. The route module is the authoritative contract; the following are the primary public/customer-facing route families:
+Mounted under `/api/marketplace`. The router handles public discovery and authenticated customer operations; customer routes enforce the customer identity/ownership rules in the route and service layer.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
+| GET | `/api/marketplace/dashboard` | Customer dashboard summary |
 | GET | `/api/marketplace/businesses` | Discover public businesses |
 | GET | `/api/marketplace/businesses/:slug` | Public storefront/profile |
-| GET | `/api/marketplace/businesses/:slug/products` | Browse public listings |
 | GET | `/api/marketplace/businesses/:slug/support` | Public entry point for business customer support |
-| Customer order routes | `/api/marketplace/*` | Customer-owned checkout/order history/detail actions as declared in `backend/src/modules/marketplace/routes.js` |
-| Review routes | `/api/marketplace/*` | Product review creation/listing as declared in the marketplace router |
+| GET | `/api/marketplace/businesses/:slug/products` | Browse public listings |
+| POST | `/api/marketplace/businesses/:slug/product-images` | Upload product image through the marketplace flow |
+| POST | `/api/marketplace/businesses/:slug/payment-proof-upload` | Create payment-proof upload flow |
+| POST | `/api/marketplace/businesses/:slug/payment-proof-upload/raw` | Raw payment-proof upload path |
+| POST | `/api/marketplace/businesses/:slug/orders` | Place an order with the selected business |
+| GET | `/api/marketplace/orders` | List the authenticated customer's orders |
+| GET | `/api/marketplace/orders/:id` | Read one customer-owned order |
+| GET | `/api/marketplace/businesses/:slug/products/:productId/reviews` | List product reviews |
+| POST | `/api/marketplace/orders/:orderId/reviews` | Submit review for an eligible order |
 
 The marketplace router is mounted before tenant middleware in `backend/src/modules/routes.js`; this is intentional for public discovery and customer-specific authentication. Do not add `X-Business-Id` as a substitute for customer ownership checks.
 
