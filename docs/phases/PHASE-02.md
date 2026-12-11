@@ -10,7 +10,7 @@ Plus infrastructure table `schema_migrations` (migration tracking, not a busines
 ## Migrations
 - `Database/004_tenant_core.sql` — core tables, `app_set_updated_at()`, `app_current_business_id()`, `app_current_user_id()`
 - `Database/005_catalog_parties.sql` — catalogue and party tables, composite tenant FKs, partial unique indexes
-- `Database/006_phase02_rls_grants.sql` — RLS on 12 tenant tables; runtime grants (no DELETE; audit/price history append-only)
+- `Database/006_phase02_rls.sql` — RLS policies on tenant tables; no separate application-role grants
 - `Database/migrate.js` — now tracked (checksums, once per file, transaction per file, advisory lock)
 
 ## Code
@@ -43,7 +43,7 @@ Creating a business also creates settings, a primary `MAIN` branch, a default `M
 
 ## Commands run
 - Fresh DB: `node Database/migrate.js` → 6 applied; second run → "up to date"
-- `RUN_DB_TESTS=1 node --test test/tenant-isolation.test.js` as `karobar_app` (non-owner, RLS active) → 8/8 subtests pass: cross-tenant header rejected (403), cross-tenant id read/update 404, cross-tenant FK rejected, `business_id` in body rejected, RLS hides rows and blocks cross-tenant insert even without a WHERE clause, price history written, cashier permissions, last-owner guard, audit rows present
+- `RUN_DB_TESTS=1 node --env-file=.env.test --test test/tenant-isolation.test.js` using the configured master account → API-level cross-tenant header and ID access checks, composite-FK validation, input validation, price history, cashier permissions, last-owner guard and audit logging. Master credentials bypass normal least-privilege boundaries; do not treat RLS as a security boundary for this deployment.
 - Seed run twice → creates once, then reports existing
 
 ## Exit criteria
