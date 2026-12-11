@@ -109,6 +109,17 @@ function countComparison(current, previous) {
   };
 }
 
+function buildFilterSql(baseParams, conditions) {
+  const params = [...baseParams];
+  let sql = '';
+  for (const [clauseFn, value] of conditions) {
+    if (value === undefined || value === null) continue;
+    params.push(value);
+    sql += clauseFn(params.length);
+  }
+  return { params, sql };
+}
+
 async function getSpendingsDashboard(ctx, query) {
   const { tz, from, to, days, prevFrom, prevTo } = resolveDateRange(ctx, query);
   const statusFilter = query.status || 'RECORDED';
@@ -116,24 +127,14 @@ async function getSpendingsDashboard(ctx, query) {
   return withTenant(ctx, async (c) => {
     const branchId = await resolveDashboardBranch(c, ctx, query.branch_id);
 
-    const params = [ctx.businessId, tz, from, to, prevFrom, prevTo];
-    let filters = '';
-    if (branchId) {
-      params.push(branchId);
-      filters += ` AND t.branch_id = $${params.length}`;
-    }
-    if (query.category) {
-      params.push(query.category);
-      filters += ` AND t.category = $${params.length}`;
-    }
-    if (statusFilter !== 'ALL') {
-      params.push(statusFilter);
-      filters += ` AND t.transaction_status = $${params.length}`;
-    }
-    if (query.payment_status) {
-      params.push(query.payment_status);
-      filters += ` AND t.payment_status = $${params.length}`;
-    }
+    const conditions = [
+      [(i) => ` AND t.branch_id = $${i}`, branchId],
+      [(i) => ` AND t.category = $${i}`, query.category],
+      [(i) => ` AND t.transaction_status = $${i}`, statusFilter === 'ALL' ? null : statusFilter],
+      [(i) => ` AND t.payment_status = $${i}`, query.payment_status],
+    ];
+    const curr = buildFilterSql([ctx.businessId, tz, from, to], conditions);
+    const sum = buildFilterSql([ctx.businessId, tz, from, to, prevFrom, prevTo], conditions);
 
     const dailyRows = (await c.query(
       `WITH days AS (
@@ -147,7 +148,7 @@ async function getSpendingsDashboard(ctx, query) {
           WHERE t.business_id = $1
             AND t.type = 'EXPENSE'
             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
-            ${filters}
+            ${curr.sql}
           GROUP BY 1
        )
        SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
@@ -156,7 +157,7 @@ async function getSpendingsDashboard(ctx, query) {
          FROM days d
          LEFT JOIN agg a ON a.day = d.day
         ORDER BY d.day`,
-      params
+      curr.params
     )).rows;
 
     const categoryRows = (await c.query(
@@ -167,10 +168,10 @@ async function getSpendingsDashboard(ctx, query) {
         WHERE t.business_id = $1
           AND t.type = 'EXPENSE'
           AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
-          ${filters}
+          ${curr.sql}
         GROUP BY t.category
         ORDER BY SUM(t.amount) DESC, t.category`,
-      params
+      curr.params
     )).rows;
 
     const summary = (await c.query(
@@ -184,8 +185,8 @@ async function getSpendingsDashboard(ctx, query) {
       WHERE t.business_id = $1
         AND t.type = 'EXPENSE'
         AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $4::date
-        ${filters}`,
-      params
+        ${sum.sql}`,
+      sum.params
     )).rows[0];
 
     const totalSpend = summary.current_spend;
@@ -233,16 +234,11 @@ async function getOrdersDashboard(ctx, query) {
   return withTenant(ctx, async (c) => {
     const branchId = await resolveDashboardBranch(c, ctx, query.branch_id);
 
-    const baseParams = [ctx.businessId, tz, from, to, prevFrom, prevTo];
-    let baseFilters = '';
-    if (branchId) {
-      baseParams.push(branchId);
-      baseFilters += ` AND t.branch_id = $${baseParams.length}`;
-    }
-    if (query.payment_status) {
-      baseParams.push(query.payment_status);
-      baseFilters += ` AND t.payment_status = $${baseParams.length}`;
-    }
+    const baseConditions = [
+      [(i) => ` AND t.branch_id = $${i}`, branchId],
+      [(i) => ` AND t.payment_status = $${i}`, query.payment_status],
+    ];
+    const chips = buildFilterSql([ctx.businessId, tz, from, to], baseConditions);
 
     const chipRows = (await c.query(
       `SELECT t.transaction_status AS status,
@@ -252,9 +248,9 @@ async function getOrdersDashboard(ctx, query) {
         WHERE t.business_id = $1
           AND t.type = 'SALE'
           AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
-          ${baseFilters}
+          ${chips.sql}
         GROUP BY t.transaction_status`,
-      baseParams
+      chips.params
     )).rows;
 
     const chipMap = new Map(chipRows.map((r) => [r.status, r]));
@@ -264,12 +260,12 @@ async function getOrdersDashboard(ctx, query) {
       amount: chipMap.get(st)?.amount || '0.0000',
     }));
 
-    const params = [...baseParams];
-    let statusClause = '';
-    if (statusFilter !== 'ALL') {
-      params.push(statusFilter);
-      statusClause = ` AND t.transaction_status = $${params.length}`;
-    }
+    const fullConditions = [
+      ...baseConditions,
+      [(i) => ` AND t.transaction_status = $${i}`, statusFilter === 'ALL' ? null : statusFilter],
+    ];
+    const curr = buildFilterSql([ctx.businessId, tz, from, to], fullConditions);
+    const sum = buildFilterSql([ctx.businessId, tz, from, to, prevFrom, prevTo], fullConditions);
 
     const dailyRows = (await c.query(
       `WITH days AS (
@@ -283,8 +279,7 @@ async function getOrdersDashboard(ctx, query) {
           WHERE t.business_id = $1
             AND t.type = 'SALE'
             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
-            ${baseFilters}
-            ${statusClause}
+            ${curr.sql}
           GROUP BY 1
        )
        SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
@@ -293,7 +288,7 @@ async function getOrdersDashboard(ctx, query) {
          FROM days d
          LEFT JOIN agg a ON a.day = d.day
         ORDER BY d.day`,
-      params
+      curr.params
     )).rows;
 
     const summary = (await c.query(
@@ -308,9 +303,8 @@ async function getOrdersDashboard(ctx, query) {
       WHERE t.business_id = $1
         AND t.type = 'SALE'
         AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $4::date
-        ${baseFilters}
-        ${statusClause}`,
-      params
+        ${sum.sql}`,
+      sum.params
     )).rows[0];
 
     return {
@@ -342,16 +336,16 @@ async function getEarningsDashboard(ctx, query) {
   return withTenant(ctx, async (c) => {
     const branchId = await resolveDashboardBranch(c, ctx, query.branch_id);
 
-    const params = [ctx.businessId, tz, from, to, prevFrom, prevTo, saleStatuses];
-    let branchClause = '';
+    const currParams = [ctx.businessId, tz, from, to, saleStatuses];
+    let currBranchClause = '';
     if (branchId) {
-      params.push(branchId);
-      branchClause = ` AND t.branch_id = $${params.length}`;
+      currParams.push(branchId);
+      currBranchClause = ` AND t.branch_id = $${currParams.length}`;
     }
-    let expenseCategoryClause = '';
+    let currExpenseCategoryClause = '';
     if (query.category) {
-      params.push(query.category);
-      expenseCategoryClause = ` AND t.category = $${params.length}`;
+      currParams.push(query.category);
+      currExpenseCategoryClause = ` AND t.category = $${currParams.length}`;
     }
 
     const dailyRaw = (await c.query(
@@ -367,9 +361,9 @@ async function getEarningsDashboard(ctx, query) {
            FROM business_transactions t
           WHERE t.business_id = $1
             AND t.type = 'SALE'
-            AND t.transaction_status = ANY($7::text[])
+            AND t.transaction_status = ANY($5::text[])
             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
-            ${branchClause}
+            ${currBranchClause}
           GROUP BY 1
        ),
        exps AS (
@@ -381,8 +375,8 @@ async function getEarningsDashboard(ctx, query) {
             AND t.type = 'EXPENSE'
             AND t.transaction_status = 'RECORDED'
             AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
-            ${branchClause}
-            ${expenseCategoryClause}
+            ${currBranchClause}
+            ${currExpenseCategoryClause}
           GROUP BY 1
        )
        SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
@@ -396,7 +390,7 @@ async function getEarningsDashboard(ctx, query) {
          LEFT JOIN sales s ON s.day = d.day
          LEFT JOIN exps e ON e.day = d.day
         ORDER BY d.day`,
-      params
+      currParams
     )).rows;
 
     const daily = dailyRaw.map((row) => {
@@ -409,6 +403,18 @@ async function getEarningsDashboard(ctx, query) {
       };
     });
 
+    const sumParams = [ctx.businessId, tz, from, to, prevFrom, prevTo, saleStatuses];
+    let sumBranchClause = '';
+    if (branchId) {
+      sumParams.push(branchId);
+      sumBranchClause = ` AND t.branch_id = $${sumParams.length}`;
+    }
+    let sumExpenseCategoryClause = '';
+    if (query.category) {
+      sumParams.push(query.category);
+      sumExpenseCategoryClause = ` AND t.category = $${sumParams.length}`;
+    }
+
     const summary = (await c.query(
       `SELECT
          COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'SALE' AND t.transaction_status = ANY($7::text[]) AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date), 0)::numeric(19,4)::text AS curr_revenue,
@@ -419,13 +425,13 @@ async function getEarningsDashboard(ctx, query) {
          COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'SALE' AND t.transaction_status = ANY($7::text[]) AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $6::date), 0)::numeric(19,4)::text AS prev_revenue,
          COALESCE(SUM(t.cost_total) FILTER (WHERE t.type = 'SALE' AND t.transaction_status = ANY($7::text[]) AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $6::date), 0)::numeric(19,4)::text AS prev_cost,
 
-         COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'EXPENSE' AND t.transaction_status = 'RECORDED' AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date ${expenseCategoryClause}), 0)::numeric(19,4)::text AS curr_expenses,
-         COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'EXPENSE' AND t.transaction_status = 'RECORDED' AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $6::date ${expenseCategoryClause}), 0)::numeric(19,4)::text AS prev_expenses
+         COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'EXPENSE' AND t.transaction_status = 'RECORDED' AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date ${sumExpenseCategoryClause}), 0)::numeric(19,4)::text AS curr_expenses,
+         COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'EXPENSE' AND t.transaction_status = 'RECORDED' AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $6::date ${sumExpenseCategoryClause}), 0)::numeric(19,4)::text AS prev_expenses
        FROM business_transactions t
       WHERE t.business_id = $1
         AND (t.occurred_at AT TIME ZONE $2)::date BETWEEN $5::date AND $4::date
-        ${branchClause}`,
-      params
+        ${sumBranchClause}`,
+      sumParams
     )).rows[0];
 
     const productCostStats = (await c.query(

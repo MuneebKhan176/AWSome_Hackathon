@@ -87,6 +87,18 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
   const mockClient = {
     async query(sql, params = []) {
       const s = sql.replace(/\s+/g, ' ').trim();
+      const usedPlaceholders = new Set();
+      for (const m of s.matchAll(/\$(\d+)/g)) usedPlaceholders.add(Number(m[1]));
+      for (let i = 1; i <= params.length; i += 1) {
+        if (!usedPlaceholders.has(i)) {
+          throw new Error(`SQL bind mismatch: parameter $${i} is unused in query: ${s.slice(0, 120)}`);
+        }
+      }
+      for (const idx of usedPlaceholders) {
+        if (idx < 1 || idx > params.length) {
+          throw new Error(`SQL bind mismatch: placeholder $${idx} exceeds params.length (${params.length})`);
+        }
+      }
       if (s === 'BEGIN' || s === 'COMMIT' || s === 'ROLLBACK' || s.startsWith('SELECT set_config')) {
         return { rows: [] };
       }
@@ -547,9 +559,15 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
     assert.equal(spend.body.data.kpis.total_spend.pct_change, '25.00');
     assert.equal(spend.body.data.by_category[0].share_pct, '100.00');
 
+    const spendFiltered = await call(ownerToken, 'GET', `/dashboards/spendings?from=2026-12-10&to=2026-12-10&branch_id=${branch1Id}&category=RENT&status=ALL`);
+    assert.equal(spendFiltered.status, 200);
+
     const ord = await call(ownerToken, 'GET', '/dashboards/orders?from=2026-12-10&to=2026-12-10');
     assert.equal(ord.status, 200);
     assert.equal(ord.body.data.kpis.average_order_value, '500.0000');
+
+    const ordFiltered = await call(ownerToken, 'GET', `/dashboards/orders?from=2026-12-10&to=2026-12-10&branch_id=${branch1Id}&status=COMPLETED&payment_status=PAID`);
+    assert.equal(ordFiltered.status, 200);
 
     const earn = await call(ownerToken, 'GET', '/dashboards/earnings?from=2026-12-10&to=2026-12-10');
     assert.equal(earn.status, 200);
@@ -557,5 +575,8 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
     assert.equal(earn.body.data.kpis.estimated_operating_earnings.current, '150.0000');
     assert.equal(earn.body.data.estimate_notice.is_incomplete, true);
     assert.equal(earn.body.data.estimate_notice.products_missing_cost_count, 1);
+
+    const earnFiltered = await call(ownerToken, 'GET', `/dashboards/earnings?from=2026-12-10&to=2026-12-10&branch_id=${branch1Id}&category=RENT&status=COMPLETED_AND_PENDING`);
+    assert.equal(earnFiltered.status, 200);
   });
 });
