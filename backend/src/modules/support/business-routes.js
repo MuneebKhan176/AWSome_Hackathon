@@ -63,7 +63,7 @@ router.post('/policy-pdf', requirePolicyManager, async (req, res) => {
 
     let parsed;
     try {
-      parsed = await fetch(agent.url.replace(/\\/+$/, '') + '/internal/parse-pdf', {
+      parsed = await fetch(agent.url.replace(/\/+$/, '') + '/internal/parse-pdf', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -91,7 +91,7 @@ router.post('/policy-pdf', requirePolicyManager, async (req, res) => {
     }
 
     const extracted = typeof result.text === 'string'
-      ? result.text.replace(/\\u0000/g, '').trim()
+      ? result.text.replace(/\u0000/g, '').trim()
       : '';
     if (extracted.length < 20) {
       throw unprocessable('No readable policy text was found in this PDF. Upload a text-based PDF or paste the policy text.');
@@ -120,7 +120,7 @@ router.post('/policy-pdf', requirePolicyManager, async (req, res) => {
         policy_text: extracted,
         source_type: 'PDF',
         document_name: String(req.get('x-policy-filename') || 'organization-policy.pdf')
-          .replace(/[^\\w .()-]/g, '').slice(0, 180),
+          .replace(/[^\w .()-]/g, '').slice(0, 180),
         document_key: key,
       });
       res.status(201).json({ data: saved });
