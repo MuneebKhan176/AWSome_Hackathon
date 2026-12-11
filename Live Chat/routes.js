@@ -4,6 +4,8 @@ const { listOwners, listConversations, startConversation, listMessages, createMe
 
 const router = express.Router();
 
+router.get('/me', (req, res) => res.json({ data: { user_id: req.ctx.userId } }));
+
 router.get('/owners', async (req, res) => {
   const { values } = parseQuery({ search: t.string(100) }, req.query);
   res.json({ data: await listOwners(req.ctx, values.search || '') });

@@ -1,7 +1,7 @@
 const { randomUUID } = require('crypto');
 const { S3Client, PutObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
-const { pool, withUser } = require('../backend/src/platform/database');
+const { withTenant } = require('../backend/src/platform/database');
 const { badRequest, forbidden, notFound, conflict } = require('../backend/src/platform/http/errors');
 
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
@@ -28,7 +28,7 @@ function s3(app) {
 }
 
 async function withUserContext(ctx, fn) {
-  return withUser(ctx.userId, fn);
+  return withTenant({ businessId: ctx.businessId, userId: ctx.userId }, fn);
 }
 
 async function assertConversation(client, ctx, conversationId, lock = false) {
@@ -38,7 +38,11 @@ async function assertConversation(client, ctx, conversationId, lock = false) {
       WHERE id = $1 AND (
         (owner_a_user_id = $2 AND business_a_id = $3) OR
         (owner_b_user_id = $2 AND business_b_id = $3)
-      )${suffix}`,
+      )
+      AND EXISTS (SELECT 1 FROM business_memberships ma WHERE ma.business_id = business_a_id AND ma.user_id = owner_a_user_id AND ma.role_code = 'OWNER' AND ma.status = 'ACTIVE')
+      AND EXISTS (SELECT 1 FROM business_memberships mb WHERE mb.business_id = business_b_id AND mb.user_id = owner_b_user_id AND mb.role_code = 'OWNER' AND mb.status = 'ACTIVE')
+      AND EXISTS (SELECT 1 FROM businesses ba WHERE ba.id = business_a_id AND ba.status = 'ACTIVE')
+      AND EXISTS (SELECT 1 FROM businesses bb WHERE bb.id = business_b_id AND bb.status = 'ACTIVE')${suffix}`,
     [conversationId, ctx.userId, ctx.businessId]
   )).rows[0];
   if (!row) throw notFound('Conversation not found');
