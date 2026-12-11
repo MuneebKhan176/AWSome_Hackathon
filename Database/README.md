@@ -45,7 +45,7 @@ docker compose logs --tail=100 backend
 
 The `db-migrate` one-shot service uses the same `backend/.env` as the API. Compose waits for migrations to complete successfully before starting the API. Do not create a second bootstrap env file.
 
-The numbered migrations are tracked in `schema_migrations`. Migration 007 recreates tenant policies and removes the obsolete `karobar_app` role, if it exists. The old role-creation migration has been removed from the repository; the migration runner skips the retired role-grants migration on fresh databases.
+The numbered migrations are tracked in `schema_migrations`. Migration 007 recreates tenant policies. The old application-role creation and grants migrations have been removed from the active migration set. The application does not depend on any second database login. An unused legacy role that may remain in an existing RDS instance is not used by this application.
 
 ## Important security trade-off
 
