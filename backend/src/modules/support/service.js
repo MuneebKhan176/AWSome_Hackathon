@@ -399,16 +399,26 @@ async function setBotEnabled(ctx, enabled) {
       assertPolicyReadyForBot(existing, Boolean(indexed.rows[0]?.has_chunks));
     }
 
-    const sql = [
-      'INSERT INTO business_support_settings (business_id, bot_enabled, policy_source_type, updated_by)',
-      'VALUES ($1, $2, $3, $4)',
-      'ON CONFLICT (business_id) DO UPDATE SET bot_enabled = EXCLUDED.bot_enabled,',
-      'updated_by = EXCLUDED.updated_by, updated_at = now()',
-      'RETURNING bot_enabled, policy_source_type, updated_at',
-    ].join(' ');
-    return (await client.query(sql, [
-      ctx.businessId, Boolean(enabled), existing?.policy_source_type || 'NONE', ctx.userId,
-    ])).rows[0];
+    // Do not INSERT ... ON CONFLICT here. PostgreSQL checks the proposed INSERT
+    // row before resolving the conflict; that row omits policy_text and can
+    // violate business_support_policy_content_check / bot_requires_policy even
+    // when a valid policy row already exists. Update the tenant's existing row.
+    const updated = await client.query(
+      'UPDATE business_support_settings SET bot_enabled = $2, updated_by = $3, updated_at = now() WHERE business_id = $1 RETURNING bot_enabled, policy_source_type, updated_at',
+      [ctx.businessId, Boolean(enabled), ctx.userId]
+    );
+    if (updated.rowCount) return updated.rows[0];
+
+    // A disabled bot may not have a settings row yet; create its safe default.
+    // Enabling without an existing, indexed policy was rejected above.
+    if (enabled) {
+      throw conflict('Save and index a valid organization policy before enabling the support bot');
+    }
+    const inserted = await client.query(
+      "INSERT INTO business_support_settings (business_id, bot_enabled, policy_source_type, updated_by) VALUES ($1, false, 'NONE', $2) RETURNING bot_enabled, policy_source_type, updated_at",
+      [ctx.businessId, ctx.userId]
+    );
+    return inserted.rows[0];
   });
 }
 
