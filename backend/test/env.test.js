@@ -24,8 +24,19 @@ test('worker does not need JWT_SECRET', () => {
   assert.equal(loadConfig('worker', rest).serviceName, 'karobar-worker');
 });
 
-test('IAM auth requires AWS_REGION; production refuses master-looking users and plain TCP', () => {
+test('IAM auth requires AWS_REGION; production rejects master identity and plain TCP', () => {
   assert.throws(() => loadConfig('api', { ...base, DB_PASSWORD: '' }), /AWS_REGION/);
-  assert.throws(() => loadConfig('api', { ...base, NODE_ENV: 'production', DB_USER: 'postgres' }), /master/);
+  assert.throws(() => loadConfig('api', { ...base, NODE_ENV: 'production', DB_USER: 'postgres' }), /master identity/);
   assert.throws(() => loadConfig('api', { ...base, NODE_ENV: 'production', DB_SSL: 'false' }), /DB_SSL/);
+});
+
+test('production accepts the runtime role with IAM authentication', () => {
+  const c = loadConfig('api', {
+    ...base,
+    NODE_ENV: 'production',
+    DB_PASSWORD: '',
+    AWS_REGION: 'ap-southeast-2',
+  });
+  assert.equal(c.db.user, 'karobar_app');
+  assert.equal(c.db.usesIamAuth, true);
 });
