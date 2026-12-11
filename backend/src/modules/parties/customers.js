@@ -1,3 +1,4 @@
+const express = require('express');
 const { resourceRouter } = require('../../platform/http/resource');
 const { t } = require('../../platform/http/validate');
 const { registerConflictMessages, forbidden } = require('../../platform/http/errors');
@@ -6,7 +7,17 @@ registerConflictMessages({ customers_code_unique: 'A customer with this code alr
 
 const PHONE = { pattern: /^(?=(?:.*\d){5,})[+0-9 ()-]{5,32}$/, patternMessage: 'phone has an invalid format' };
 
-const router = resourceRouter({
+const router = express.Router();
+
+router.post('/', () => {
+  throw forbidden('Customers sign up through their own buyer accounts and cannot be created by a business');
+});
+
+router.patch('/:id', () => {
+  throw forbidden('Customer profiles are managed by the customer account');
+});
+
+router.use('/', resourceRouter({
   table: 'customers',
   entityType: 'customer',
   fields: {
@@ -24,5 +35,6 @@ const router = resourceRouter({
   searchColumns: ['display_name', 'phone', 'customer_code', 'email'],
   orderBy: 'display_name',
   active: { column: 'status', value: 'ACTIVE' },
-  createRoles: ['OWNER', 'MANAGER', 'CASHIER'],
-});
+}));
+
+module.exports = router;
