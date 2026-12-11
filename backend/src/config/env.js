@@ -39,11 +39,9 @@ function loadConfig(processRole, env = process.env) {
     appBaseUrl: url('APP_BASE_URL'),
     apiBaseUrl: url('API_BASE_URL'),
     corsAllowedOrigins: (str('CORS_ALLOWED_ORIGINS', '') || '').split(',').map((s) => s.trim()).filter(Boolean),
-    awsRegion: str('AWS_REGION'),
     db: {
       host: str('DB_HOST'),
       user: str('DB_USER'),
-      usesIamAuth: !str('DB_PASSWORD'),
       ssl: str('DB_SSL', 'true') !== 'false',
     },
     defaults: {
@@ -58,7 +56,7 @@ function loadConfig(processRole, env = process.env) {
   }
   if (!config.db.host) errors.push('DB_HOST is required');
   if (!config.db.user) errors.push('DB_USER is required');
-  if (config.db.usesIamAuth && !config.awsRegion) errors.push('AWS_REGION is required when DB_PASSWORD is empty (IAM DB auth)');
+  if (!str('DB_PASSWORD')) errors.push('DB_PASSWORD is required (use the RDS master password)');
   if (config.isProduction && !config.db.ssl) errors.push('DB_SSL must be true in production');
 
   if (errors.length) {
