@@ -70,7 +70,7 @@ Three services from root `docker-compose.yml`: `frontend` (Nginx reverse proxy, 
 2. **There is only one PostgreSQL login identity in this application: the RDS master account.** API, worker and migrations use it. Do not create an application database user, configure IAM DB authentication, or use a second username.
 3. Before applying this change to an existing deployment, stop the old API so it releases any legacy database sessions: `docker compose stop backend`.
 4. `docker compose up -d --build`, then `docker compose ps -a` and `docker compose logs -f backend db-migrate`.
-5. The `db-migrate` service runs before the API. It applies pending migrations, including cleanup of the obsolete legacy application login on databases where it exists.
+5. The `db-migrate` service runs before the API and applies pending schema migrations. The application itself does not create, connect as, or depend on a separate application database login.
 6. Later changes: `git pull`, then `docker compose up -d --build`.
 
 Never open ports 5000 or 5432 publicly. The RDS master password is required in the private `backend/.env` because every process uses the master account. Never commit or share `.env`, AWS access keys or private keys (`*.pem`). **Security warning:** this grants the API and worker broad database privileges; use a restricted network, keep the secret private, and preserve tenant authorization and explicit tenant filters in application code.
