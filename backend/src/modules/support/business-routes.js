@@ -48,7 +48,7 @@ router.put('/settings', requirePolicyManager, async (req, res) => {
 });
 
 router.post('/policy-pdf', requirePolicyManager,
-  express.raw({ type: ['application/pdf', 'application/octet-stream'], limit: '10mb' }),
+  express.raw({ type: () => true, limit: '10mb' }),
   async (req, res) => {
     const contentType = String(req.get('content-type') || '')
       .split(';', 1)[0].trim().toLowerCase();
@@ -56,7 +56,15 @@ router.post('/policy-pdf', requirePolicyManager,
       throw unsupportedMediaType('Send the PDF bytes with Content-Type: application/pdf');
     }
     if (!isValidPdfBuffer(req.body)) {
-      throw badRequest('Upload a valid PDF policy document');
+      const isBuffer = Buffer.isBuffer(req.body);
+      throw badRequest('Upload a valid PDF policy document', {
+        content_type: contentType || null,
+        body_type: isBuffer ? 'Buffer' : (req.body === undefined ? 'undefined' : typeof req.body),
+        byte_length: isBuffer ? req.body.length : null,
+        pdf_signature_hex: isBuffer && req.body.length
+          ? req.body.subarray(0, 8).toString('hex')
+          : null,
+      });
     }
 
     const target = getS3(req.app);
