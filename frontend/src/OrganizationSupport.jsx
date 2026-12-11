@@ -149,6 +149,12 @@ export default function OrganizationSupport({ token, businessId, business, role,
       onError('Policy PDF must be smaller than 10 MB.');
       return;
     }
+    // A .pdf filename or browser MIME type alone does not prove these are PDF bytes.
+    const signature = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer());
+    if (signature !== '%PDF-') {
+      onError('This file does not contain a valid PDF signature. Export or save it as a real PDF, then try again.');
+      return;
+    }
     setUploading(true);
     try {
       const response = await fetch('/api/support/policy-pdf', {
