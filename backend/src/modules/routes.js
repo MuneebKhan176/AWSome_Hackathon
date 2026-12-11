@@ -1,12 +1,14 @@
 // Mounts Phase 02-03 business modules under /api. Tenant routes require a verified
 // membership in the business named by the X-Business-Id header.
 const router = require('express').Router();
-const { tenant } = require('../platform/tenancy');
+const { tenant, requireRole } = require('../platform/tenancy');
 
 router.use('/marketplace', require('./marketplace/routes')); // customer-only buyer marketplace
 router.use('/', require('./businesses/routes')); // /businesses, /business, /business/settings
 router.use('/business/branches', tenant, require('./businesses/branches'));
 router.use('/business/members', tenant, require('./businesses/memberships'));
+// B2B owner-only messaging; all participant checks are repeated inside the module.
+router.use('/live-chat', tenant, requireRole('OWNER'), require('../../../Live Chat/routes'));
 router.use('/audit-logs', tenant, require('../platform/audit/routes'));
 router.use('/catalog/categories', tenant, require('./catalog/categories'));
 router.use('/catalog/units', tenant, require('./catalog/units'));

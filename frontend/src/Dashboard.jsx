@@ -8,9 +8,11 @@ import OverviewPage from './OverviewPage';
 import BusinessProfilePage from './BusinessProfilePage';
 import ProductInsightsPage from './ProductInsightsPage';
 import { WALLET_PROVIDERS, formatLabel, formatMoney } from './txUtils';
+import LiveChat from '../../Live Chat/frontend/LiveChat';
 
 const NAV = [
   { group: 'MAIN', items: [{ id: 'overview', label: 'Overview', icon: '⌂' }] },
+  { group: 'COMMUNICATION', items: [{ id: 'live-chat', label: 'Messages', icon: '✉' }] },
   { group: 'ANALYTICS', items: [{ id: 'dashboard-earnings', label: 'Earnings', icon: '◈' }, { id: 'dashboard-spendings', label: 'Spendings', icon: '◔' }, { id: 'dashboard-orders', label: 'Orders insights', icon: '▥' }, { id: 'dashboard-wallets', label: 'Wallets analytics', icon: '◩' }, { id: 'product-insights', label: 'Product insights', icon: '✦' }] },
   { group: 'OPERATIONS', items: [{ id: 'orders', label: 'Orders', icon: '🧾' }, { id: 'expenses', label: 'Expenses', icon: '💸' }, { id: 'transactions', label: 'Transactions', icon: '⇄' }] },
   { group: 'MANAGEMENT', items: [{ id: 'products', label: 'Products', icon: '▤' }, { id: 'categories', label: 'Categories', icon: '▧' }, { id: 'units', label: 'Units', icon: '◫' }, { id: 'stock-locations', label: 'Stock locations', icon: '⌗' }, { id: 'suppliers', label: 'Suppliers', icon: '♜' }, { id: 'audit-logs', label: 'Activity log', icon: '≋' }] },
@@ -395,6 +397,7 @@ export default function Dashboard({ token, signOut }) {
   const visibleNav = useMemo(() => NAV.map((g) => ({
     ...g,
     items: g.items.filter((i) => {
+      if (i.id === 'live-chat' && business?.my_role !== 'OWNER') return false;
       if ((i.id === 'expenses' || i.id === 'dashboard-spendings' || i.id === 'dashboard-earnings') && business?.my_role && !canManageExpenses) {
         return false;
       }
@@ -596,6 +599,7 @@ export default function Dashboard({ token, signOut }) {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {business?.my_role === 'OWNER' && <button type="button" onClick={() => navTo('live-chat')} aria-label="Open messages" title="Messages" className={`relative rounded-xl border px-3 py-2 text-sm transition ${page === 'live-chat' ? 'border-saffron bg-[#251a0b] text-saffron' : 'border-neutral-700 bg-neutral-950 text-neutral-200 hover:border-saffron/60'}`}>✉ <span className="hidden sm:inline">Messages</span></button>}
               <select
                 className="max-w-[160px] rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-xs lg:hidden"
                 value={NAV.flatMap((g) => g.items).some((i) => i.id === page) ? page : 'overview'}
@@ -639,6 +643,8 @@ export default function Dashboard({ token, signOut }) {
           <div className="mx-auto max-w-[1500px] p-4 sm:p-7">
             {error && <div role="alert" className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-300"><span>{error}</span><button type="button" onClick={() => setError('')} className="text-red-200">×</button></div>}
             {notice && <div className="mb-5 flex items-center justify-between rounded-xl border border-emerald-900/60 bg-emerald-950/20 p-3 text-sm text-emerald-300"><span>{notice}</span><button type="button" onClick={() => setNotice('')}>×</button></div>}
+
+            {page === 'live-chat' && <LiveChat token={token} businessId={businessId} business={business} user={user} role={business?.my_role} onError={setError} onNotice={setNotice} />}
 
             {page === 'overview' && (
               <OverviewPage
