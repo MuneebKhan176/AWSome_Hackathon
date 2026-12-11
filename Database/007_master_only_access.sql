@@ -44,13 +44,3 @@ BEGIN
       t);
   END LOOP;
 END $$;
-
--- Remove the obsolete application login and every grant it held. This is safe
--- when the role is absent (fresh databases) and when it was created by migration 003.
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'karobar_app') THEN
-    EXECUTE 'DROP OWNED BY karobar_app';
-    EXECUTE 'DROP ROLE karobar_app';
-  END IF;
-END $$;
