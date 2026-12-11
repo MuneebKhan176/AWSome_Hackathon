@@ -1,6 +1,6 @@
 // Applies numbered SQL files in order, once each, inside a transaction per file.
 // Applied files are recorded in schema_migrations with a checksum; editing an applied
-// file is rejected (write a new numbered file instead). 001-003 were written to be
+// file is rejected (write a new numbered file instead). The initial schema files are
 // re-runnable, so databases migrated before tracking existed are adopted safely.
 const crypto = require('crypto');
 const fs = require('fs');
