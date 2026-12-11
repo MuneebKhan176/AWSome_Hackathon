@@ -228,7 +228,7 @@ export default function CustomerDashboard({ token, signOut }) {
           <div className="flex items-center gap-2">
             <button className={tab === 'discover' || tab === 'store' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => { setStore(null); setTab('discover'); }}>Discover stores</button>
             <button className={tab === 'orders' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => { setStore(null); setSelectedOrder(null); setTab('orders'); }}>My orders</button>
-            {supportEnabled && store && <button className={tab === 'support' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => setTab('support')}>Store support</button>
+            {supportEnabled && store && <button className={tab === 'support' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => setTab('support')}>Store support</button>}
             <button className="btn-secondary px-3 py-2 text-sm" onClick={() => signOut('login')}>Sign out</button>
           </div>
         </div>
