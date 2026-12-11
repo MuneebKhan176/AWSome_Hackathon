@@ -26,13 +26,6 @@ const LOCK_KEY = 7356001; // pg_advisory_lock key: one migrator at a time
     for (const file of files) {
       const sql = fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/\r\n/g, '\n');
       const checksum = crypto.createHash('sha256').update(sql).digest('hex');
-      // 006 was the old app-role grants migration. It is intentionally retired:
-      // skip it on fresh databases; databases that already recorded it proceed to 007,
-      // which removes the legacy role and its grants.
-      if (file === '006_phase02_rls_grants.sql' && !applied.has(file)) {
-        console.log('Skipping retired migration', file);
-        continue;
-      }
       if (applied.has(file)) {
         if (applied.get(file) !== checksum) throw new Error(`${file} changed after it was applied. Add a new numbered migration instead.`);
         continue;
