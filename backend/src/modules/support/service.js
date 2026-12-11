@@ -356,7 +356,7 @@ async function getBusinessPolicy(ctx) {
 
 function chunkPolicy(text) {
   const normalized = String(text || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').trim();
-  if (!normalized || normalized.length > 100000) throw badRequest('Policy text must contain between 1 and 100,000 characters');
+  if (!normalized || normalized.length > 5000) throw badRequest('Policy text must contain between 1 and 5,000 characters');
   const chunks = [];
   const target = 1200;
   let start = 0;
@@ -388,7 +388,7 @@ async function storeBusinessPolicy(ctx, input) {
       'policy_source_type = EXCLUDED.policy_source_type, policy_text = EXCLUDED.policy_text,',
       'policy_document_name = EXCLUDED.policy_document_name, policy_document_key = EXCLUDED.policy_document_key,',
       'updated_by = EXCLUDED.updated_by, updated_at = now() RETURNING bot_enabled, policy_source_type,',
-      'policy_document_name, updated_at',
+      'policy_document_name, policy_text, updated_at',
     ].join(' ');
     const saved = (await client.query(sql, [
       ctx.businessId, Boolean(input.bot_enabled), input.source_type || 'TEXT', normalized,
