@@ -11,7 +11,7 @@ AWSome Build Hackathon 1.0 (GIKI). React + Tailwind frontend, Node/Express API +
 3. Set `DB_HOST` to the endpoint of the **current standard RDS DB instance** (RDS → Databases → instance → Connectivity & security). Not an Aurora cluster endpoint.
 4. `curl -o Database/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`
 5. RDS networking: Public access **No**; inbound TCP 5432 on the RDS security group **from the EC2 security group only**; same VPC.
-6. Migrate (one-off, as the RDS master): temporarily set `DB_USER`/`DB_PASSWORD` to the exact master username and its password, run `npm run db:migrate` (or on EC2 `docker compose run --rm --no-deps backend node Database/migrate.js`), then **immediately** restore `DB_USER=karobar_app` and `DB_PASSWORD=` (IAM auth). Details: [Database/README.md](Database/README.md).
+6. Configure the **single RDS master account** in `backend/.env`: set `DB_USER` to the exact master username shown in RDS → Databases → your DB instance → Configuration, and `DB_PASSWORD` to that same user's password. The API, worker and migration container all use this same account. Run `docker compose up -d --build`; Compose runs the migration before starting the API. Details: [Database/README.md](Database/README.md).
 7. Optional sample data (after signing up in the app): set `SEED_OWNER_EMAIL` and run `npm run seed:demo -w backend`.
 
 The env file is validated at startup; the API refuses to start and lists every missing/invalid setting.
@@ -41,8 +41,8 @@ curl http://127.0.0.1:5000/api/health/ready
 
 ```bash
 npm test -w backend                                   # unit tests (no database)
-# Tenant-isolation test: needs a migrated DB and the runtime role (karobar_app), not the owner
-RUN_DB_TESTS=1 node --env-file=.env.test --test test/tenant-isolation.test.js   # from backend/
+# Tenant-isolation integration test: use the same master credentials from backend/.env
+RUN_DB_TESTS=1 node --env-file=.env --test test/tenant-isolation.test.js   # from backend/
 ```
 
 ## API
