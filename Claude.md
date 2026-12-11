@@ -9,4 +9,4 @@ Read `Agents.md` (rules), then `docs/progress/PHASE_STATUS.md`. Do not scan the 
 - **Affected directories:** `Database/`, `backend/src/modules/operations/`, `backend/src/platform/idempotency/`, `backend/test/`.
 - **Migrations applied so far:** 001-006 (`schema_migrations` tracks them).
 - **Env checkpoint:** `env-checkpoints/phase-02.env.example`; Phase 03 adds `INVENTORY_*`, `ORDERS_IDEMPOTENCY_REQUIRED`, `IDEMPOTENCY_TTL_HOURS`, `OPERATIONS_DEFAULT_BRANCH_REQUIRED`.
-- **Open risk:** migrations still run as RDS master (dedicated migrator role in Phase 10). Keep `hackathon_instance_jey_pair.pem` out of git and shared zips.
+- **Database access decision:** API, worker and migrations all use the RDS master account from `backend/.env`. Do not add a second database login role or IAM DB authentication. This is a deliberate privilege trade-off; preserve tenant checks and explicit filters. Keep `hackathon_instance_jey_pair.pem` out of git and shared zips.
