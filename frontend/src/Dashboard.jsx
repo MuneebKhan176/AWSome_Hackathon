@@ -18,9 +18,9 @@ const RESOURCES = {
     fields: [
       f('sku', 'SKU', { required: true }), f('barcode', 'Barcode'), f('name', 'Product name', { required: true }), f('description', 'Description', { type: 'textarea' }),
       f('category_id', 'Category', { type: 'select', lookup: 'categories' }), f('unit_id', 'Unit', { required: true, type: 'select', lookup: 'units' }), f('track_inventory', 'Track inventory', { type: 'boolean' }),
-      f('default_selling_price', 'Selling price', { required: true }), f('default_cost_price', 'Cost price'), f('low_stock_threshold', 'Low stock threshold'), f('reorder_quantity', 'Reorder quantity'), f('is_active', 'Active', { type: 'boolean' }),
+      f('default_selling_price', 'Selling price', { required: true }), f('default_cost_price', 'Cost price'), f('current_stock', 'Opening stock'), f('low_stock_threshold', 'Low stock threshold'), f('reorder_quantity', 'Reorder quantity'), f('is_active', 'Active', { type: 'boolean' }),
     ],
-    columns: ['name', 'sku', 'default_selling_price', 'default_cost_price', 'is_active'],
+    columns: ['name', 'sku', 'default_selling_price', 'current_stock', 'is_active'],
   },
   categories: {
     title: 'Categories', path: 'catalog/categories', singular: 'category',
@@ -113,13 +113,15 @@ export default function Dashboard({ token, signOut }) {
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [includeInactive, setIncludeInactive] = useState(false);
+  const [lowStockOnly, setLowStockOnly] = useState(false);
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
   const [detail, setDetail] = useState(null);
+  const [stockForm, setStockForm] = useState({ adjustment_type: 'ADD', quantity: '', reason: '' });
   const [onboard, setOnboard] = useState({ display_name: '', business_type: 'RETAIL', default_currency: 'PKR', timezone: 'Asia/Karachi', branch_name: 'Main Branch', city: '', province: '' });
-  const [lookups, setLookups] = useState({ categories: [], units: [], branches: [] });
-  const [overviewSummary, setOverviewSummary] = useState({ orderCount: 0, salesTotal: 0, expenseCount: 0, expenseTotal: 0, productsCount: 0, customersCount: 0 });
+  const [lookups, setLookups] = useState({ categories: [], units: [], branches: [], unitsById: {} });
+  const [overviewSummary, setOverviewSummary] = useState({ orderCount: 0, salesTotal: 0, expenseCount: 0, expenseTotal: 0, productsCount: 0, customersCount: 0, lowStockCount: 0 });
   const [autoOpenCreate, setAutoOpenCreate] = useState(false);
 
   const request = useCallback((path, options = {}) => api(path, { ...options, token, businessId: options.businessId === null ? undefined : businessId }), [token, businessId]);
@@ -162,6 +164,7 @@ export default function Dashboard({ token, signOut }) {
         branches: (br.data || []).map((x) => ({ value: x.id, label: `${x.name} (${x.branch_code})` })),
         categories: (cat.data || []).map((x) => ({ value: x.id, label: x.name })),
         units: (unit.data || []).map((x) => ({ value: x.id, label: `${x.name} (${x.code})` })),
+        unitsById: Object.fromEntries((unit.data || []).map((x) => [x.id, x])),
       });
     } catch (e) { setError(e.message); }
   }, [businessId, request]);
@@ -180,6 +183,7 @@ export default function Dashboard({ token, signOut }) {
       ]);
       const completedOrders = (ordRes.data || []).filter((o) => o.transaction_status !== 'CANCELLED');
       const recordedExpenses = (expRes.data || []).filter((e) => e.transaction_status === 'RECORDED');
+      const lowStockCount = (prodRes.data || []).filter((p) => p.track_inventory && Number(p.current_stock) <= Number(p.low_stock_threshold)).length;
       setOverviewSummary({
         orderCount: completedOrders.length,
         salesTotal: completedOrders.reduce((acc, o) => acc + Number(o.amount || 0), 0),
@@ -187,6 +191,7 @@ export default function Dashboard({ token, signOut }) {
         expenseTotal: recordedExpenses.reduce((acc, e) => acc + Number(e.amount || 0), 0),
         productsCount: (prodRes.data || []).length,
         customersCount: (custRes.data || []).length,
+        lowStockCount,
       });
     } catch {
       // keep existing overview state
@@ -200,10 +205,18 @@ export default function Dashboard({ token, signOut }) {
     if (!businessId || !config) return;
     setLoading(true); setError('');
     try {
-      const result = await request(config.path, { query: { q: search, limit: 50, offset: 0, include_inactive: includeInactive ? 'true' : undefined } });
+      const result = await request(config.path, {
+        query: {
+          q: search,
+          limit: 50,
+          offset: 0,
+          include_inactive: includeInactive ? 'true' : undefined,
+          ...(page === 'products' && lowStockOnly ? { low_stock: 'true' } : {}),
+        },
+      });
       setRows(result.data || []);
     } catch (e) { setError(e.message); setRows([]); } finally { setLoading(false); }
-  }, [businessId, config, request, search, includeInactive]);
+  }, [businessId, config, page, request, search, includeInactive, lowStockOnly]);
 
   useEffect(() => { if (config) loadRows(); }, [config, loadRows]);
 
@@ -237,10 +250,42 @@ export default function Dashboard({ token, signOut }) {
         else if (field.type === 'boolean' && v === false) payload[field.key] = false;
       }
       if (modal === 'edit' && page === 'units') { delete payload.code; delete payload.decimal_places; }
+      if (modal === 'edit' && page === 'products') { delete payload.current_stock; }
       await request(config.path + (modal === 'edit' ? `/${detail.id}` : ''), { method: modal === 'edit' ? 'PATCH' : 'POST', body: payload });
       setModal(null); setDetail(null); setNotice(modal === 'edit' ? 'Changes saved successfully.' : `${config.singular} created successfully.`);
       await Promise.all([loadRows(), loadBusinessInfo()]);
     } catch (e) { setError(e.message); } finally { setSaving(false); }
+  };
+
+  const openAdjustStock = (row) => {
+    setDetail(row);
+    setStockForm({ adjustment_type: 'ADD', quantity: '', reason: '' });
+    setModal('adjust-stock');
+  };
+
+  const submitAdjustStock = async (e) => {
+    e.preventDefault();
+    if (!detail) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await request(`catalog/products/${detail.id}/adjust-stock`, {
+        method: 'POST',
+        body: {
+          adjustment_type: stockForm.adjustment_type,
+          quantity: String(stockForm.quantity).trim(),
+          reason: stockForm.reason.trim(),
+        },
+      });
+      setModal(null);
+      setDetail(null);
+      setNotice(`Stock updated for ${res.data.name}: ${res.data.current_stock}`);
+      await loadRows();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const createBusiness = async (e) => {
@@ -262,7 +307,7 @@ export default function Dashboard({ token, signOut }) {
   const stats = useMemo(() => [
     { label: 'Active orders', value: String(overviewSummary.orderCount), sub: `${formatMoney(overviewSummary.salesTotal, business?.default_currency)} sales`, icon: '🧾' },
     { label: canManageExpenses ? 'Recorded expenses' : 'Products', value: canManageExpenses ? String(overviewSummary.expenseCount) : String(overviewSummary.productsCount), sub: canManageExpenses ? formatMoney(overviewSummary.expenseTotal, business?.default_currency) : 'Catalogue items', icon: canManageExpenses ? '💸' : '▤' },
-    { label: 'Catalogue & customers', value: `${overviewSummary.productsCount} / ${overviewSummary.customersCount}`, sub: 'Products / customers', icon: '♧' },
+    { label: 'Low stock alerts', value: String(overviewSummary.lowStockCount), sub: `${overviewSummary.productsCount} products · ${overviewSummary.customersCount} customers`, icon: '⚠', onClick: () => { navTo('products'); setLowStockOnly(true); } },
     { label: 'Your access', value: business?.my_role || '—', sub: business?.my_branch_id ? 'Branch-scoped' : 'All branches', icon: '♙' },
   ], [overviewSummary, business, canManageExpenses]);
 
@@ -272,6 +317,7 @@ export default function Dashboard({ token, signOut }) {
     setNotice('');
     setSearch('');
     setIncludeInactive(false);
+    setLowStockOnly(false);
     setAutoOpenCreate(openCreateDrawer);
   };
   const visibleNav = useMemo(() => NAV.map((g) => ({
@@ -352,7 +398,11 @@ export default function Dashboard({ token, signOut }) {
 
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   {stats.map((s) => (
-                    <div className="panel p-5" key={s.label}>
+                    <div
+                      className={`panel p-5 ${s.onClick ? 'cursor-pointer transition hover:border-saffron/50' : ''}`}
+                      key={s.label}
+                      onClick={s.onClick}
+                    >
                       <div className="flex items-center justify-between"><p className="text-sm text-neutral-400">{s.label}</p><span className="text-xl text-saffron">{s.icon}</span></div>
                       <p className="mt-4 text-2xl font-extrabold">{s.value}</p>
                       <p className="mt-1 text-xs text-neutral-500">{s.sub}</p>
@@ -362,7 +412,7 @@ export default function Dashboard({ token, signOut }) {
 
                 <div className="mt-6 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
                   <section className="panel p-5">
-                    <div className="flex items-center justify-between"><div><h2 className="font-bold">Workspace modules</h2><p className="mt-1 text-xs text-neutral-500">Available Phase 03 operations &amp; master data</p></div><span className="rounded-full bg-[#251a0b] px-3 py-1 text-xs font-semibold text-saffron">Phase 03</span></div>
+                    <div className="flex items-center justify-between"><div><h2 className="font-bold">Workspace modules</h2><p className="mt-1 text-xs text-neutral-500">Available Phase 04 operations, stock &amp; master data</p></div><span className="rounded-full bg-[#251a0b] px-3 py-1 text-xs font-semibold text-saffron">Phase 04</span></div>
                     <div className="mt-5 grid gap-2 sm:grid-cols-2">
                       {[
                         ['Orders (SALE)', 'orders', 'Create orders with item/cost snapshots and status actions'],
@@ -396,10 +446,12 @@ export default function Dashboard({ token, signOut }) {
               <OrdersPage
                 request={request}
                 business={business}
+                settings={settings}
                 onError={setError}
                 onNotice={setNotice}
                 autoOpenCreate={autoOpenCreate}
                 onClearAutoOpen={() => setAutoOpenCreate(false)}
+                onStockChanged={loadOverviewSummary}
               />
             )}
 
@@ -431,8 +483,13 @@ export default function Dashboard({ token, signOut }) {
                 <div className="panel overflow-hidden">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 p-4">
                     <div className="relative min-w-[220px] flex-1 sm:max-w-sm"><input className="field pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${config.title.toLowerCase()}…`} /><span className="absolute left-3 top-3 text-neutral-500">⌕</span></div>
-                    <label className="flex items-center gap-2 text-xs text-neutral-400"><input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} className="accent-[#ff9900]" /> Include inactive</label>
-                    <span className="text-xs text-neutral-500">{rows.length} records</span>
+                    <div className="flex flex-wrap items-center gap-4">
+                      {page === 'products' && (
+                        <label className="flex items-center gap-2 text-xs text-amber-300"><input type="checkbox" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} className="accent-[#ff9900]" /> Low stock only</label>
+                      )}
+                      <label className="flex items-center gap-2 text-xs text-neutral-400"><input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} className="accent-[#ff9900]" /> Include inactive</label>
+                      <span className="text-xs text-neutral-500">{rows.length} records</span>
+                    </div>
                   </div>
                   {loading ? <div className="p-12 text-center text-sm text-neutral-500">Loading records…</div> : rows.length === 0 ? <div className="p-12 text-center"><p className="font-semibold">Nothing here yet</p><p className="mt-1 text-sm text-neutral-500">Add your first {config.singular} to get started.</p></div> : (
                     <div className="table-wrap">
@@ -441,16 +498,36 @@ export default function Dashboard({ token, signOut }) {
                         <tbody>
                           {rows.map((row) => (
                             <tr key={row.id}>
-                              {displayColumns.map((c) => (
-                                <td key={c}>
-                                  <span className={c === 'is_active' || c === 'status' ? (row[c] === true || row[c] === 'ACTIVE' ? 'text-emerald-400' : 'text-neutral-500') : ''}>
-                                    {nice(row[c])}
-                                  </span>
-                                </td>
-                              ))}
+                              {displayColumns.map((c) => {
+                                if (page === 'products' && c === 'current_stock') {
+                                  const unit = lookups.unitsById?.[row.unit_id];
+                                  if (!row.track_inventory) return <td key={c}><span className="text-xs text-neutral-500">Not tracked</span></td>;
+                                  const qty = Number(row.current_stock || 0);
+                                  const low = qty <= Number(row.low_stock_threshold || 0);
+                                  const out = qty <= 0;
+                                  return (
+                                    <td key={c}>
+                                      <span className={`font-semibold ${out ? 'text-red-400' : low ? 'text-saffron' : 'text-emerald-400'}`}>
+                                        {row.current_stock} {unit?.code || ''}
+                                      </span>
+                                      {out ? <div className="text-[11px] text-red-400">Out of stock</div> : low ? <div className="text-[11px] text-amber-400">Low stock</div> : null}
+                                    </td>
+                                  );
+                                }
+                                return (
+                                  <td key={c}>
+                                    <span className={c === 'is_active' || c === 'status' ? (row[c] === true || row[c] === 'ACTIVE' ? 'text-emerald-400' : 'text-neutral-500') : ''}>
+                                      {nice(row[c])}
+                                    </span>
+                                  </td>
+                                );
+                              })}
                               <td>
-                                <div className="flex gap-2">
+                                <div className="flex flex-wrap gap-2">
                                   {canCreateResource && <button type="button" className="text-xs font-semibold text-saffron hover:underline" onClick={() => openEdit(row)}>Edit</button>}
+                                  {page === 'products' && canCreateResource && row.track_inventory && (
+                                    <button type="button" className="text-xs text-emerald-400 hover:underline" onClick={() => openAdjustStock(row)}>Adjust stock</button>
+                                  )}
                                   {page === 'products' && <button type="button" className="text-xs text-neutral-400 hover:text-white" onClick={() => loadPriceHistory(row)}>Price history</button>}
                                 </div>
                               </td>
@@ -507,7 +584,7 @@ export default function Dashboard({ token, signOut }) {
       {modal === 'create' || modal === 'edit' ? (
         <Modal title={`${modal === 'edit' ? 'Edit' : 'Add'} ${config?.singular || 'record'}`} onClose={() => setModal(null)}>
           <form onSubmit={submitResource} className="grid gap-4 sm:grid-cols-2">
-            {(config?.fields || []).filter((field) => modal !== 'edit' || !(page === 'units' && ['code', 'decimal_places'].includes(field.key))).map((field) => (
+            {(config?.fields || []).filter((field) => modal !== 'edit' || !(page === 'units' && ['code', 'decimal_places'].includes(field.key)) && !(page === 'products' && field.key === 'current_stock')).map((field) => (
               <div key={field.key} className={field.type === 'textarea' ? 'sm:col-span-2' : ''}>
                 <Field field={field} value={form[field.key]} lookups={lookups} onChange={(k, v) => setForm({ ...form, [k]: v })} />
               </div>
@@ -516,6 +593,84 @@ export default function Dashboard({ token, signOut }) {
           </form>
         </Modal>
       ) : null}
+
+      {modal === 'adjust-stock' && detail && (
+        <Modal title="Adjust product stock" onClose={() => setModal(null)}>
+          <div className="mb-4 rounded-xl border border-neutral-800 bg-neutral-950 p-4 text-sm">
+            <p className="font-bold text-white">{detail.name} <span className="text-xs font-normal text-neutral-500">({detail.sku})</span></p>
+            <p className="mt-1 text-neutral-400">
+              Current stock: <strong className="text-saffron">{detail.current_stock} {lookups.unitsById?.[detail.unit_id]?.code || ''}</strong>
+              {' · '}Low stock threshold: <strong className="text-white">{detail.low_stock_threshold}</strong>
+            </p>
+          </div>
+          <form onSubmit={submitAdjustStock} className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {[['ADD', '＋ Add stock'], ['SUBTRACT', '− Subtract stock'], ['SET', '= Set exact stock']].map(([mode, lbl]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setStockForm({ ...stockForm, adjustment_type: mode })}
+                  className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                    stockForm.adjustment_type === mode
+                      ? 'border-saffron bg-[#251a0b] text-saffron'
+                      : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:border-neutral-600'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            {(() => {
+              const unit = lookups.unitsById?.[detail.unit_id];
+              const dp = unit?.decimal_places ?? 3;
+              const step = dp === 0 ? '1' : `0.${'0'.repeat(dp - 1)}1`;
+              const curr = Number(detail.current_stock || 0);
+              const q = Number(stockForm.quantity || 0);
+              const preview = stockForm.quantity === '' ? curr : (
+                stockForm.adjustment_type === 'ADD' ? curr + q
+                  : stockForm.adjustment_type === 'SUBTRACT' ? curr - q
+                    : q
+              );
+              return (
+                <>
+                  <label className="block">
+                    <span className="field-label">Quantity ({unit?.code || 'units'}, {dp}dp) *</span>
+                    <input
+                      required
+                      type="number"
+                      min={stockForm.adjustment_type === 'SET' ? '0' : step}
+                      step={step}
+                      className="field"
+                      placeholder="0"
+                      value={stockForm.quantity}
+                      onChange={(e) => setStockForm({ ...stockForm, quantity: e.target.value })}
+                    />
+                  </label>
+                  <p className="text-xs text-neutral-400">
+                    New stock preview: <strong className={preview < 0 && !settings?.allow_negative_stock ? 'text-red-400' : 'text-emerald-400'}>{Number.isFinite(preview) ? preview.toFixed(dp) : '—'} {unit?.code || ''}</strong>
+                  </p>
+                </>
+              );
+            })()}
+            <label className="block">
+              <span className="field-label">Reason *</span>
+              <input
+                required
+                minLength={2}
+                maxLength={240}
+                className="field"
+                placeholder="e.g. Supplier delivery, stocktake correction, damaged goods"
+                value={stockForm.reason}
+                onChange={(e) => setStockForm({ ...stockForm, reason: e.target.value })}
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className="btn-secondary" onClick={() => setModal(null)}>Cancel</button>
+              <button className="btn" disabled={saving}>{saving ? 'Updating…' : 'Apply adjustment'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {modal === 'history' && (
         <Modal title="Product price history" onClose={() => setModal(null)}>

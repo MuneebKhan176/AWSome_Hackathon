@@ -2,7 +2,7 @@
 
 AWSome Build Hackathon 1.0 (GIKI). React + Tailwind frontend, Node/Express API + background worker, PostgreSQL 17 on a **standard Amazon RDS for PostgreSQL DB instance**, using the 14-table **Reduced MVP Architecture** (ADR-003).
 
-**Current phase:** Phases 01-03 code complete (runtime contract, multi-tenant foundation, master data, validation hardening, orders & expenses in `business_transactions`). Next: Phase 04 (simple stock on `products.current_stock`). Status: [docs/progress/PHASE_STATUS.md](docs/progress/PHASE_STATUS.md).
+**Current phase:** Phases 01-04 code complete (runtime contract, multi-tenant foundation, master data, validation hardening, orders & expenses in `business_transactions`, simple stock on `products.current_stock`). Next: Phase 05 (three dashboards). Status: [docs/progress/PHASE_STATUS.md](docs/progress/PHASE_STATUS.md).
 
 ## Setup (Node.js 20.6+)
 
@@ -57,14 +57,14 @@ Business routes need `Authorization: Bearer <token>`; tenant routes also need `X
 |---|---|
 | Businesses | `GET/POST /api/businesses` · `GET/PATCH /api/business` · `GET/PATCH /api/business/settings` |
 | Team | `/api/business/branches` · `/api/business/members` |
-| Catalogue | `/api/catalog/{categories,units,products,stock-locations}` · `GET /api/catalog/products/:id/price-history` |
+| Catalogue | `/api/catalog/{categories,units,products,stock-locations}` · `GET /api/catalog/products/:id/price-history` · `POST /api/catalog/products/:id/adjust-stock` |
 | Parties | `/api/parties/{customers,suppliers}` |
 | Orders (`SALE`) | `GET/POST /api/orders` · `GET /api/orders/:id` · `POST /api/orders/:id/{complete,payment,cancel}` |
 | Expenses (`EXPENSE`) | `GET /api/expenses/categories` · `GET/POST /api/expenses` · `GET /api/expenses/:id` · `POST /api/expenses/:id/{mark-paid,cancel}` |
 | Transactions | `GET /api/transactions` · `GET /api/transactions/:id` |
 | Audit | `GET /api/audit-logs` |
 
-Contracts, roles and validation rules: [docs/phases/PHASE-02.md](docs/phases/PHASE-02.md) and [docs/phases/PHASE-03.md](docs/phases/PHASE-03.md).
+Contracts, roles and validation rules: [docs/phases/PHASE-02.md](docs/phases/PHASE-02.md), [docs/phases/PHASE-03.md](docs/phases/PHASE-03.md), and [docs/phases/PHASE-04.md](docs/phases/PHASE-04.md).
 
 ## Docker deployment (EC2 + Amazon RDS)
 

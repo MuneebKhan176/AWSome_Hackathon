@@ -11,10 +11,11 @@ import {
   statusBadgeClass,
 } from './txUtils';
 
-export default function OrdersPage({ request, business, onError, onNotice, autoOpenCreate, onClearAutoOpen }) {
+export default function OrdersPage({ request, business, settings, onError, onNotice, autoOpenCreate, onClearAutoOpen, onStockChanged }) {
   const role = business?.my_role;
   const branchRestricted = business?.my_branch_id;
   const currency = business?.default_currency || 'PKR';
+  const allowNegativeStock = Boolean(settings?.allow_negative_stock);
   const canCreate = ['OWNER', 'MANAGER', 'CASHIER'].includes(role);
   const canCancelCompleted = ['OWNER', 'MANAGER'].includes(role);
 
@@ -205,7 +206,8 @@ export default function OrdersPage({ request, business, onError, onNotice, autoO
       });
       setCreateOpen(false);
       onNotice(`Order ${res.data.reference_no} saved.`);
-      await loadOrders();
+      await Promise.all([loadOrders(), loadLookups()]);
+      onStockChanged?.();
     } catch (err) {
       onError(err.message);
     } finally {
@@ -241,9 +243,10 @@ export default function OrdersPage({ request, business, onError, onNotice, autoO
       onNotice(
         kind === 'complete' ? `Order ${order.reference_no} marked completed.`
           : kind === 'payment' ? `Payment updated for ${order.reference_no}.`
-            : `Order ${order.reference_no} cancelled.`
+            : `Order ${order.reference_no} cancelled and stock restored.`
       );
-      await loadOrders();
+      await Promise.all([loadOrders(), ...(kind === 'cancel' ? [loadLookups()] : [])]);
+      if (kind === 'cancel') onStockChanged?.();
     } catch (err) {
       onError(err.message);
     } finally {
@@ -586,61 +589,73 @@ export default function OrdersPage({ request, business, onError, onNotice, autoO
                     const dp = unit?.decimal_places ?? 3;
                     const step = dp === 0 ? '1' : `0.${'0'.repeat(dp - 1)}1`;
                     const linePreview = (Number(row.quantity || 0) * Number(row.unit_price || 0)) || 0;
+                    const oversell = p?.track_inventory && !allowNegativeStock && Number(row.quantity || 0) > Number(p.current_stock || 0);
                     return (
-                      <div key={idx} className="grid items-end gap-2 rounded-xl border border-neutral-800 bg-neutral-950 p-3 sm:grid-cols-[1.8fr_0.8fr_1fr_auto]">
-                        <label>
-                          <span className="field-label">Product</span>
-                          <select
-                            required
-                            className="field"
-                            value={row.product_id}
-                            onChange={(e) => selectProduct(idx, e.target.value)}
-                          >
-                            <option value="">Select product…</option>
-                            {products.map((prod) => (
-                              <option key={prod.id} value={prod.id}>
-                                {prod.name} ({prod.sku}) — {formatMoney(prod.default_selling_price, currency)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label>
-                          <span className="field-label">Qty {unit ? `(${unit.code}, ${dp}dp)` : ''}</span>
-                          <input
-                            required
-                            type="number"
-                            min={step}
-                            step={step}
-                            className="field"
-                            value={row.quantity}
-                            onChange={(e) => updateItem(idx, { quantity: e.target.value })}
-                          />
-                        </label>
-                        <label>
-                          <span className="field-label">Unit price</span>
-                          <input
-                            required
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            className="field"
-                            value={row.unit_price}
-                            onChange={(e) => updateItem(idx, { unit_price: e.target.value })}
-                          />
-                        </label>
-                        <div className="flex items-center justify-between gap-2 pb-2 sm:justify-end">
-                          <span className="text-xs font-bold text-neutral-300">{formatMoney(linePreview, currency)}</span>
-                          {orderForm.items.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => removeItemRow(idx)}
-                              className="rounded-lg px-2 py-1 text-sm text-red-400 hover:bg-neutral-800"
-                              title="Remove line"
+                      <div key={idx} className="rounded-xl border border-neutral-800 bg-neutral-950 p-3">
+                        <div className="grid items-end gap-2 sm:grid-cols-[1.8fr_0.8fr_1fr_auto]">
+                          <label>
+                            <span className="field-label">Product</span>
+                            <select
+                              required
+                              className="field"
+                              value={row.product_id}
+                              onChange={(e) => selectProduct(idx, e.target.value)}
                             >
-                              ×
-                            </button>
-                          )}
+                              <option value="">Select product…</option>
+                              {products.map((prod) => (
+                                <option key={prod.id} value={prod.id}>
+                                  {prod.name} ({prod.sku}) — {formatMoney(prod.default_selling_price, currency)} · {prod.track_inventory ? `Stock: ${prod.current_stock}` : 'Untracked'}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            <span className="field-label">Qty {unit ? `(${unit.code}, ${dp}dp)` : ''}</span>
+                            <input
+                              required
+                              type="number"
+                              min={step}
+                              step={step}
+                              className="field"
+                              value={row.quantity}
+                              onChange={(e) => updateItem(idx, { quantity: e.target.value })}
+                            />
+                          </label>
+                          <label>
+                            <span className="field-label">Unit price</span>
+                            <input
+                              required
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              className="field"
+                              value={row.unit_price}
+                              onChange={(e) => updateItem(idx, { unit_price: e.target.value })}
+                            />
+                          </label>
+                          <div className="flex items-center justify-between gap-2 pb-2 sm:justify-end">
+                            <span className="text-xs font-bold text-neutral-300">{formatMoney(linePreview, currency)}</span>
+                            {orderForm.items.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeItemRow(idx)}
+                                className="rounded-lg px-2 py-1 text-sm text-red-400 hover:bg-neutral-800"
+                                title="Remove line"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
                         </div>
+                        {p && (
+                          <p className={`mt-2 text-xs ${oversell ? 'font-semibold text-red-400' : 'text-neutral-500'}`}>
+                            {p.track_inventory
+                              ? oversell
+                                ? `Insufficient stock: available ${p.current_stock} ${unit?.code || ''}, requested ${row.quantity || 0}.`
+                                : `Available stock: ${p.current_stock} ${unit?.code || ''}`
+                              : 'Inventory tracking disabled for this product.'}
+                          </p>
+                        )}
                       </div>
                     );
                   })}
@@ -734,6 +749,9 @@ export default function OrdersPage({ request, business, onError, onNotice, autoO
             <form onSubmit={submitAction} className="space-y-4">
               {actionModal.kind === 'cancel' ? (
                 <>
+                  <p className="rounded-xl border border-neutral-800 bg-neutral-950 p-3 text-xs text-neutral-400">
+                    Cancelling this order will restore tracked item quantities back to product stock once.
+                  </p>
                   <label className="block">
                     <span className="field-label">Cancellation reason *</span>
                     <textarea

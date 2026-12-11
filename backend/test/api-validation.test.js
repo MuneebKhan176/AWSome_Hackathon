@@ -80,6 +80,8 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
   let currentActorSub = 'sub-owner';
   let currentRole = 'OWNER';
   let currentBranch = null;
+  let productStock = '10.000';
+  let allowNegativeStock = false;
   const insertedTx = new Map();
 
   const mockClient = {
@@ -121,18 +123,59 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
         return { rows: [{ id: branch1Id }] };
       }
       if (s.includes('FROM products p JOIN units_of_measure u')) {
+        const isSingle = s.includes('p.id = $2');
+        if (isSingle && params[1] !== prodId) return { rows: [] };
         return {
           rows: [{
             id: prodId,
             sku: 'RICE-1',
             name: 'Basmati Rice',
             is_active: true,
+            track_inventory: true,
+            current_stock: productStock,
             default_selling_price: '320.0000',
             default_cost_price: '280.0000',
             unit_code: 'PCS',
             decimal_places: 0,
           }],
         };
+      }
+      if (s.startsWith('SELECT id, current_stock FROM products')) {
+        return { rows: [{ id: prodId, current_stock: productStock }] };
+      }
+      if (s.startsWith('UPDATE products SET current_stock = $3')) {
+        productStock = params[2];
+        return {
+          rows: [{
+            id: prodId,
+            business_id: bizId,
+            sku: 'RICE-1',
+            name: 'Basmati Rice',
+            track_inventory: true,
+            current_stock: productStock,
+          }],
+        };
+      }
+      if (s.startsWith('SELECT allow_negative_stock FROM business_settings')) {
+        return { rows: [{ allow_negative_stock: allowNegativeStock }] };
+      }
+      if (s.startsWith('SELECT * FROM business_transactions WHERE business_id = $1 AND id = $2')) {
+        const row = insertedTx.get(params[1]);
+        return { rows: row ? [row] : [] };
+      }
+      if (s.startsWith("UPDATE business_transactions SET transaction_status = 'CANCELLED'")) {
+        const row = insertedTx.get(params[1]);
+        const updated = {
+          ...row,
+          transaction_status: 'CANCELLED',
+          payment_status: params[2],
+          stock_restored: true,
+          cancelled_at: new Date().toISOString(),
+          cancelled_by: params[3],
+          cancellation_reason: params[4],
+        };
+        insertedTx.set(row.id, updated);
+        return { rows: [updated] };
       }
       if (s.startsWith('INSERT INTO business_transactions')) {
         const isSale = s.includes("'SALE'");
@@ -316,18 +359,64 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
       discount: '40.0000',
       payment_method: 'CASH',
     };
+    const oversell = await call(ownerToken, 'POST', '/orders', {
+      items: [{ product_id: prodId, quantity: '11' }],
+    });
+    assert.equal(oversell.status, 409);
+    assert.match(oversell.body.error, /Insufficient stock/);
+
     const r1 = await call(ownerToken, 'POST', '/orders', orderPayload, { 'Idempotency-Key': 'k-order-1' });
     assert.equal(r1.status, 201);
     assert.equal(r1.body.data.subtotal, '640.0000');
     assert.equal(r1.body.data.amount, '600.0000');
     assert.equal(r1.body.data.cost_total, '560.0000');
+    assert.equal(productStock, '8.000');
 
     const replay = await call(ownerToken, 'POST', '/orders', orderPayload, { 'Idempotency-Key': 'k-order-1' });
     assert.equal(replay.status, 200);
     assert.equal(replay.headers.get('idempotency-replayed'), 'true');
+    assert.equal(productStock, '8.000');
 
     const conflict = await call(ownerToken, 'POST', '/orders', { ...orderPayload, discount: '0' }, { 'Idempotency-Key': 'k-order-1' });
     assert.equal(conflict.status, 409);
+
+    // Cancelling order restores stock once; repeat cancel returns 409 without double-restoring
+    const cancelled = await call(ownerToken, 'POST', `/orders/${orderId}/cancel`, { reason: 'Customer cancelled' });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.data.stock_restored, true);
+    assert.equal(productStock, '10.000');
+
+    const cancelledAgain = await call(ownerToken, 'POST', `/orders/${orderId}/cancel`, { reason: 'Duplicate cancel' });
+    assert.equal(cancelledAgain.status, 409);
+    assert.equal(productStock, '10.000');
+  });
+
+  await t.test('validates Phase 04 stock adjustment endpoint and product low_stock query', async () => {
+    currentActorSub = 'sub-cashier';
+    currentRole = 'CASHIER';
+    currentBranch = branch1Id;
+
+    assert.equal((await call(cashierToken, 'POST', `/catalog/products/${prodId}/adjust-stock`, {
+      adjustment_type: 'ADD', quantity: '5', reason: 'Restock',
+    })).status, 403);
+
+    currentActorSub = 'sub-owner';
+    currentRole = 'OWNER';
+    currentBranch = null;
+
+    assert.equal((await call(ownerToken, 'GET', '/catalog/products?low_stock=maybe')).status, 400);
+    assert.equal((await call(ownerToken, 'POST', `/catalog/products/${prodId}/adjust-stock`, {
+      adjustment_type: 'ADD', quantity: '1.5', reason: 'Bad decimal for PCS',
+    })).status, 400);
+    assert.equal((await call(ownerToken, 'POST', `/catalog/products/${prodId}/adjust-stock`, {
+      adjustment_type: 'SUBTRACT', quantity: '50', reason: 'Too much',
+    })).status, 409);
+
+    const adj = await call(ownerToken, 'POST', `/catalog/products/${prodId}/adjust-stock`, {
+      adjustment_type: 'ADD', quantity: '5', reason: 'Supplier delivery',
+    });
+    assert.equal(adj.status, 200);
+    assert.equal(adj.body.data.current_stock, '15.000');
   });
 
   await t.test('enforces expense manager role, fixed categories, and branch restrictions', async () => {

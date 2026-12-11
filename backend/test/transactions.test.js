@@ -71,6 +71,7 @@ test('Phase 03 business_transactions (orders + expenses)', { skip: !enabled && '
     unit_id: kg.id,
     default_selling_price: '320.0000',
     default_cost_price: '280.0000',
+    current_stock: '5.000',
   }, biz.id)).body.data;
 
   const prodWater = (await call(tokenOwner, 'POST', '/catalog/products', {
@@ -78,6 +79,7 @@ test('Phase 03 business_transactions (orders + expenses)', { skip: !enabled && '
     name: 'Water Bottle',
     unit_id: pcs.id,
     default_selling_price: '90.0000',
+    current_stock: '10',
   }, biz.id)).body.data; // no default_cost_price -> tests incomplete cost tracking
 
   const customer = (await call(tokenOwner, 'POST', '/parties/customers', {
@@ -146,7 +148,7 @@ test('Phase 03 business_transactions (orders + expenses)', { skip: !enabled && '
     const cashierCancel = await call(tokenCashier, 'POST', `/orders/${createdOrder.id}/cancel`, { reason: 'Customer changed mind' }, biz.id);
     assert.equal(cashierCancel.status, 403);
 
-    // Owner can cancel with reason
+    // Owner can cancel with reason and stock is restored once
     const ownerCancel = await call(tokenOwner, 'POST', `/orders/${createdOrder.id}/cancel`, {
       reason: 'Customer returned order',
       payment_status: 'REFUNDED',
@@ -154,6 +156,26 @@ test('Phase 03 business_transactions (orders + expenses)', { skip: !enabled && '
     assert.equal(ownerCancel.status, 200);
     assert.equal(ownerCancel.body.data.transaction_status, 'CANCELLED');
     assert.equal(ownerCancel.body.data.payment_status, 'REFUNDED');
+    assert.equal(ownerCancel.body.data.stock_restored, true);
+
+    const riceAfterCancel = (await call(tokenOwner, 'GET', `/catalog/products/${prodRice.id}`, undefined, biz.id)).body.data;
+    assert.equal(riceAfterCancel.current_stock, '5.000');
+
+    // Overselling is rejected by default (allow_negative_stock = false)
+    const oversell = await call(tokenOwner, 'POST', '/orders', {
+      items: [{ product_id: prodRice.id, quantity: '6.000' }],
+    }, biz.id);
+    assert.equal(oversell.status, 409);
+
+    // Explicit stock adjustment works and rejects silent PATCH current_stock
+    assert.equal((await call(tokenOwner, 'PATCH', `/catalog/products/${prodRice.id}`, { current_stock: '100' }, biz.id)).status, 400);
+    const adj = await call(tokenOwner, 'POST', `/catalog/products/${prodRice.id}/adjust-stock`, {
+      adjustment_type: 'ADD',
+      quantity: '5.000',
+      reason: 'Restocked bag',
+    }, biz.id);
+    assert.equal(adj.status, 200);
+    assert.equal(adj.body.data.current_stock, '10.000');
   });
 
   await t.test('expenses require manager/owner, fixed categories, positive amount, and support explicit actions', async () => {

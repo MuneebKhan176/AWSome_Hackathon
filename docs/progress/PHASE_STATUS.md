@@ -7,7 +7,7 @@ Follows the **Reduced MVP Implementation Roadmap** (14 SQL tables total: 13 Phas
 | 01 | Repository contract | CODE COMPLETE — run local Compose check | _pending_ |
 | 02 | Tenant foundation + master data (13 tables) | CODE COMPLETE — run RDS migration + backup check | _pending_ |
 | 03 | Orders + expenses (`business_transactions`) + validation hardening | CODE COMPLETE — run DB migration + DB integration tests | _pending_ |
-| 04 | Simple stock (`products.current_stock`) | NOT STARTED | |
+| 04 | Simple stock (`products.current_stock`) | CODE COMPLETE — run DB migration + DB integration tests | _pending_ |
 | 05 | Three dashboards (Spendings, Orders, Earnings) | NOT STARTED | |
 | 06 | Business directory + QR | NOT STARTED | |
 | 07 | Order emails (EC2 worker -> SQS + DLQ -> Lambda -> SES) | NOT STARTED | |
@@ -17,4 +17,4 @@ Follows the **Reduced MVP Implementation Roadmap** (14 SQL tables total: 13 Phas
 
 Mark a phase COMPLETE only when every exit criterion in its `docs/phases/PHASE-NN.md` is ticked, and record the commit SHA.
 
-**Exact next task:** (1) run `Database/migrate.js` on local/RDS PostgreSQL to apply `008_business_transactions.sql`; (2) run `RUN_DB_TESTS=1` for `test/tenant-isolation.test.js` and `test/transactions.test.js`; (3) start Phase 04 (`products.current_stock` additive migration and atomic stock deduction/restoration inside `createOrder`/`cancelOrder`).
+**Exact next task:** (1) run `Database/migrate.js` on local/RDS PostgreSQL to apply `008_business_transactions.sql` and `009_products_current_stock.sql`; (2) run `RUN_DB_TESTS=1` for `test/tenant-isolation.test.js` and `test/transactions.test.js`; (3) start Phase 05 (Three dashboards: Spendings, Orders, and Earnings aggregate SQL endpoints + charts).

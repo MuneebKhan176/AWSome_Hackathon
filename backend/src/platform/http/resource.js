@@ -48,8 +48,13 @@ function resourceRouter(cfg) {
     }
     for (const [param, f] of Object.entries(filters)) {
       if (qv[param] === undefined && req.query[param] === undefined) continue;
-      params.push(f.parse ? f.parse(req.query[param]) : qv[param]);
-      where += ` AND ${f.column} = $${params.length}`;
+      if (f.sql) {
+        const clause = f.sql(qv[param], params);
+        if (clause) where += ` AND ${clause}`;
+      } else {
+        params.push(f.parse ? f.parse(req.query[param]) : qv[param]);
+        where += ` AND ${f.column} = $${params.length}`;
+      }
     }
     const q = typeof qv.q === 'string' ? qv.q : '';
     if (q && searchColumns.length) {

@@ -4,6 +4,7 @@
 const MONEY_SCALE = 4;
 const QTY_SCALE = 3;
 const MAX_NUMERIC_19_4 = 9999999999999999999n; // 15 integer digits + 4 fractional digits
+const MAX_NUMERIC_18_3 = 999999999999999999n; // 15 integer digits + 3 fractional digits
 
 function parseFixed(raw, scale) {
   const s = String(raw).trim();
@@ -49,6 +50,18 @@ function sumMoney(values) {
   return formatFixed(total, MONEY_SCALE);
 }
 
+function addQty(a, b) {
+  const sum = parseFixed(a, QTY_SCALE) + parseFixed(b, QTY_SCALE);
+  if (sum > MAX_NUMERIC_18_3 || sum < -MAX_NUMERIC_18_3) throw new Error('Quantity overflow');
+  return formatFixed(sum, QTY_SCALE);
+}
+
+function subQty(a, b) {
+  const diff = parseFixed(a, QTY_SCALE) - parseFixed(b, QTY_SCALE);
+  if (diff > MAX_NUMERIC_18_3 || diff < -MAX_NUMERIC_18_3) throw new Error('Quantity overflow');
+  return formatFixed(diff, QTY_SCALE);
+}
+
 function compareFixed(a, b, scale) {
   const av = parseFixed(a, scale);
   const bv = parseFixed(b, scale);
@@ -86,6 +99,8 @@ module.exports = {
   addMoney,
   subMoney,
   sumMoney,
+  addQty,
+  subQty,
   compareFixed,
   mulQtyByPrice,
   significantDecimalPlaces,

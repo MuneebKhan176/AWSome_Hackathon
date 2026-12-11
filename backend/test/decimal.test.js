@@ -6,6 +6,8 @@ const {
   addMoney,
   subMoney,
   sumMoney,
+  addQty,
+  subQty,
   compareFixed,
   mulQtyByPrice,
   significantDecimalPlaces,
@@ -43,4 +45,10 @@ test('parseFixed, formatFixed, and compareFixed work consistently', () => {
   assert.equal(compareFixed('10.00', '10', 4), 0);
   assert.equal(compareFixed('9.9999', '10', 4), -1);
   assert.equal(compareFixed('10.0001', '10', 4), 1);
+});
+
+test('exact BigInt quantity math avoids float drift', () => {
+  assert.equal(addQty('0.100', '0.200'), '0.300');
+  assert.equal(subQty('10.000', '1.250'), '8.750');
+  assert.equal(subQty('1.000', '2.500'), '-1.500');
 });

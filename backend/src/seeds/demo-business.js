@@ -51,8 +51,8 @@ const CUSTOMERS = [['CUST-001', 'Sample Walk-in Regular'], ['CUST-002', 'Sample 
     }
     for (const [sku, name, cat, unit, sell, cost] of PRODUCTS) {
       await c.query(
-        `INSERT INTO products (business_id, category_id, unit_id, sku, name, default_selling_price, default_cost_price, low_stock_threshold, reorder_quantity)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 10, 25)`,
+        `INSERT INTO products (business_id, category_id, unit_id, sku, name, default_selling_price, default_cost_price, current_stock, low_stock_threshold, reorder_quantity)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 50, 10, 25)`,
         [businessId, cats[cat], units[unit], sku, name, sell, cost]
       );
     }

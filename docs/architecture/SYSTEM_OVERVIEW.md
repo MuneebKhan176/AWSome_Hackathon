@@ -17,16 +17,16 @@ KarobarPulse is one Node.js modular monolith (Express 5, CommonJS JavaScript) ru
 - UUID keys; `NUMERIC(19,4)` money and `NUMERIC(18,3)` quantities travel as strings end to end; `BigInt` fixed-point math (`platform/math/decimal.js`) is used instead of JS floats.
 - `TIMESTAMPTZ` instants; business-day boundaries use the business time zone (default `Asia/Karachi`).
 - Tenant tables carry `business_id` and `UNIQUE (business_id, id)`; children reference parents with composite `(business_id, parent_id)` foreign keys, so a row can never point at another tenant's data.
-- Phase 02 provides 13 tables; Phase 03 adds 1 combined `business_transactions` table (`SALE` orders and `EXPENSE` records) = **14 SQL tables total**.
+- Phase 02 provides 13 tables; Phase 03 adds 1 combined `business_transactions` table (`SALE` orders and `EXPENSE` records) = **14 SQL tables total**; Phase 04 adds `products.current_stock` with atomic order stock deduction and once-only cancellation restoration (`stock_restored`).
 - Posted transactions are corrected via explicit action endpoints (`/complete`, `/payment`, `/mark-paid`, `/cancel` with `reason`), never silent edits.
 - The application connects as the RDS master account, which has broad privileges and may bypass RLS. Application authorization and explicit tenant scoping are therefore mandatory; records are deactivated or cancelled rather than deleted.
 
-## Roles (Phases 02–03)
+## Roles (Phases 02–04)
 
 | Action | OWNER | MANAGER | CASHIER | STAFF |
 |---|---|---|---|---|
 | Read master data | ✓ | ✓ | ✓ | ✓ |
-| Products, categories, units, stock locations, suppliers | ✓ | ✓ | | |
+| Products, categories, units, stock locations, suppliers, `adjust-stock` | ✓ | ✓ | | |
 | Customers | ✓ | ✓ | ✓ | |
 | Create branch, members, business profile/settings | ✓ | | | |
 | Update branch | ✓ | ✓ (own branch if restricted) | | |

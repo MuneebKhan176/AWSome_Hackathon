@@ -47,6 +47,11 @@ export default function TransactionDetailModal({ tx, currency = 'PKR', onClose, 
               Incomplete cost estimate
             </span>
           )}
+          {isSale && tx.transaction_status === 'CANCELLED' && tx.stock_restored && (
+            <span className="rounded-full border border-emerald-900/80 bg-emerald-950/40 px-3 py-1 text-xs font-semibold text-emerald-300">
+              Stock restored
+            </span>
+          )}
         </div>
 
         {isSale ? (
@@ -153,6 +158,9 @@ export default function TransactionDetailModal({ tx, currency = 'PKR', onClose, 
           <div className="mt-4 rounded-xl border border-red-900/70 bg-red-950/30 p-4 text-sm text-red-200">
             <p className="font-bold">Cancelled {formatDateTime(tx.cancelled_at)}</p>
             <p className="mt-1 text-red-300">Reason: {tx.cancellation_reason || '—'}</p>
+            {isSale && tx.stock_restored && (
+              <p className="mt-1 text-xs text-emerald-300">Tracked product quantities were restored to stock.</p>
+            )}
           </div>
         )}
 

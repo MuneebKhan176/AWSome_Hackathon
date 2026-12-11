@@ -9,6 +9,8 @@ const {
   formatFixed,
   subMoney,
   sumMoney,
+  addQty,
+  subQty,
   compareFixed,
   mulQtyByPrice,
   significantDecimalPlaces,
@@ -189,7 +191,8 @@ async function createOrder(ctx, body, idempotencyKey, config) {
 
     const sortedProductIds = [...seenProducts].sort();
     const productRows = (await c.query(
-      `SELECT p.id, p.sku, p.name, p.is_active, p.default_selling_price, p.default_cost_price,
+      `SELECT p.id, p.sku, p.name, p.is_active, p.track_inventory, p.current_stock,
+              p.default_selling_price, p.default_cost_price,
               u.code AS unit_code, u.decimal_places
          FROM products p
          JOIN units_of_measure u ON u.business_id = p.business_id AND u.id = p.unit_id
@@ -199,10 +202,19 @@ async function createOrder(ctx, body, idempotencyKey, config) {
       [ctx.businessId, sortedProductIds]
     )).rows;
 
+    const settingsRow = (await c.query(
+      'SELECT allow_negative_stock FROM business_settings WHERE business_id = $1',
+      [ctx.businessId]
+    )).rows[0];
+    const allowNegativeStock = settingsRow
+      ? Boolean(settingsRow.allow_negative_stock)
+      : Boolean(config?.operations?.allowNegativeStockDefault);
+
     const productMap = new Map(productRows.map((p) => [p.id, p]));
     const snapshots = [];
     const lineTotals = [];
     const lineCostTotals = [];
+    const stockUpdates = [];
     let hasIncompleteCost = false;
 
     for (const item of body.items) {
@@ -218,6 +230,16 @@ async function createOrder(ctx, body, idempotencyKey, config) {
       }
 
       const qtyFormatted = formatFixed(parseFixed(item.quantity, QTY_SCALE), QTY_SCALE);
+      if (product.track_inventory) {
+        const nextStock = subQty(product.current_stock, qtyFormatted);
+        if (!allowNegativeStock && compareFixed(nextStock, '0', QTY_SCALE) < 0) {
+          throw conflict(
+            `Insufficient stock for ${product.name} (${product.sku}): available ${product.current_stock}, requested ${qtyFormatted}`
+          );
+        }
+        stockUpdates.push({ id: product.id, nextStock });
+      }
+
       const sellingPrice = formatFixed(
         parseFixed(item.unit_price !== undefined ? item.unit_price : product.default_selling_price, MONEY_SCALE),
         MONEY_SCALE
@@ -242,6 +264,7 @@ async function createOrder(ctx, body, idempotencyKey, config) {
         product_name: product.name,
         unit_code: product.unit_code,
         quantity: qtyFormatted,
+        stock_tracked: Boolean(product.track_inventory),
         selling_price: sellingPrice,
         catalog_selling_price: product.default_selling_price,
         cost_price: costPrice,
@@ -315,6 +338,12 @@ async function createOrder(ctx, body, idempotencyKey, config) {
       c, insertSql, params, ctx.businessId, idempotencyKey, requestHash
     );
     if (!replayed) {
+      for (const u of stockUpdates) {
+        await c.query(
+          'UPDATE products SET current_stock = $3 WHERE business_id = $1 AND id = $2',
+          [ctx.businessId, u.id, u.nextStock]
+        );
+      }
       await writeAudit(c, ctx, {
         action: 'order.created',
         entityType: 'business_transaction',
@@ -422,10 +451,36 @@ async function cancelOrder(ctx, id, body) {
       throw badRequest('Invalid payment_status');
     }
 
+    if (!before.stock_restored) {
+      const trackedItems = (before.items || []).filter((item) => item.stock_tracked === true);
+      if (trackedItems.length) {
+        const sortedIds = [...new Set(trackedItems.map((i) => i.product_id))].sort();
+        const productRows = (await c.query(
+          `SELECT id, current_stock FROM products
+            WHERE business_id = $1 AND id = ANY($2::uuid[])
+            ORDER BY id
+            FOR UPDATE`,
+          [ctx.businessId, sortedIds]
+        )).rows;
+        const stockMap = new Map(productRows.map((p) => [p.id, p.current_stock]));
+        for (const item of trackedItems) {
+          const current = stockMap.get(item.product_id);
+          if (current === undefined) continue;
+          const restored = addQty(current, item.quantity);
+          stockMap.set(item.product_id, restored);
+          await c.query(
+            'UPDATE products SET current_stock = $3 WHERE business_id = $1 AND id = $2',
+            [ctx.businessId, item.product_id, restored]
+          );
+        }
+      }
+    }
+
     const after = (await c.query(
       `UPDATE business_transactions
           SET transaction_status = 'CANCELLED',
               payment_status = $3,
+              stock_restored = true,
               cancelled_at = now(),
               cancelled_by = $4,
               cancellation_reason = $5
