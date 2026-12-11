@@ -1,0 +1,39 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Check backend entrypoints
+        run: npm run check -w backend
+
+      - name: Run backend tests
+        run: npm test -w backend
+
+      - name: Build frontend
+        run: npm run build -w frontend
+
+      - name: Run support-agent tests
+        working-directory: support-agent
+        run: node --test test/*.test.js
