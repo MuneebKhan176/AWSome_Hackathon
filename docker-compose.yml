@@ -1,7 +1,5 @@
 services:
-  # One-shot schema migration. Uses the RDS MASTER credentials only here.
-  # The migration creates/grants karobar_app (003 + 006); the API never receives
-  # the master password.
+  # One-shot schema migration. Uses the same RDS master credentials as the API.
   db-migrate:
     build:
       context: .
