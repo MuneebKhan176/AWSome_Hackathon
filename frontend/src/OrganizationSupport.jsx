@@ -166,7 +166,11 @@ export default function OrganizationSupport({ token, businessId, business, role,
       const text = await response.text();
       let data = {};
       try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text || fallbackMessage }; }
-      if (!response.ok) throw new Error(data.error || fallbackMessage + ' (' + response.status + ')');
+      if (!response.ok) {
+        const error = new Error(data.error || fallbackMessage + ' (' + response.status + ')');
+        error.status = response.status;
+        throw error;
+      }
       return data;
     };
 
@@ -224,8 +228,7 @@ export default function OrganizationSupport({ token, businessId, business, role,
         } catch (completeError) {
           // If finalization failed transiently, retry through the API proxy using
           // the same key. The server verifies and processes the bytes before saving.
-          if (completeError.message.includes('invalid') || completeError.message.includes('extractable text')
-            || completeError.message.includes('5,000-character')) {
+          if ([400, 413, 415, 422].includes(completeError.status)) {
             throw completeError;
           }
           const fallbackResponse = await fetch('/api/support/policy-pdf', {
