@@ -11,7 +11,7 @@ import {
   statusBadgeClass,
 } from './txUtils';
 
-export default function OrdersPage({ request, business, settings, onError, onNotice, autoOpenCreate, onClearAutoOpen, onStockChanged }) {
+export default function OrdersPage({ request, business, settings, onError, onNotice, autoOpenCreate, onClearAutoOpen, onStockChanged, initialFilters = null }) {
   const role = business?.my_role;
   const branchRestricted = business?.my_branch_id;
   const currency = business?.default_currency || 'PKR';
@@ -25,11 +25,21 @@ export default function OrdersPage({ request, business, settings, onError, onNot
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [paymentFilter, setPaymentFilter] = useState('');
-  const [branchFilter, setBranchFilter] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [statusFilter, setStatusFilter] = useState(initialFilters?.status || '');
+  const [paymentFilter, setPaymentFilter] = useState(initialFilters?.payment_status || '');
+  const [branchFilter, setBranchFilter] = useState(initialFilters?.branch_id || '');
+  const [fromDate, setFromDate] = useState(initialFilters?.from || '');
+  const [toDate, setToDate] = useState(initialFilters?.to || '');
+
+  useEffect(() => {
+    if (!initialFilters) return;
+    setStatusFilter(initialFilters.status || '');
+    setPaymentFilter(initialFilters.payment_status || '');
+    setBranchFilter(initialFilters.branch_id || '');
+    setFromDate(initialFilters.from || '');
+    setToDate(initialFilters.to || '');
+    setOffset(0);
+  }, [initialFilters]);
 
   const [branches, setBranches] = useState([]);
   const [products, setProducts] = useState([]);

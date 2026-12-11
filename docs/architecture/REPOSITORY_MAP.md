@@ -5,14 +5,14 @@ The phase documents describe a *target* layout. This file records where each con
 | Target path (phase docs) | Actual path | Notes |
 |---|---|---|
 | `AGENTS.md`, `CLAUDE.md` | `Agents.md`, `Claude.md` | Existing file names kept (case matters on Linux). |
-| `frontend/` | `frontend/` | React 19 + Tailwind 4 (`Dashboard`, `OrdersPage`, `ExpensesPage`, `TransactionsPage`, `TransactionDetailModal`). Auth (`Auth.jsx`, `main.jsx`) untouched. |
+| `frontend/` | `frontend/` | React 19 + Tailwind 4 (`Dashboard`, `DashboardsPage`, `DashboardCharts`, `OrdersPage`, `ExpensesPage`, `TransactionsPage`, `TransactionDetailModal`). Auth (`Auth.jsx`, `main.jsx`) untouched. |
 | existing auth | `backend/Authentication_System/` | HS256 JWT, `users` table. **Do not modify.** |
 | `backend/src/server.ts` | `backend/server.js` | API entrypoint (JavaScript, CommonJS). |
 | `backend/src/worker.ts` | `backend/worker.js` | Worker entrypoint, same image. |
 | `backend/src/app.ts` | `backend/src/app.js` | Express app factory. |
 | `backend/src/config/env.ts` | `backend/src/config/env.js` | Fail-fast env validation (API + worker + DB + Phase 03 flags). |
 | `backend/src/platform/*` | `backend/src/platform/{database,tenancy,audit,http,health,math,observability}/` | Includes `math/decimal.js` BigInt fixed-point money/qty helpers. |
-| `backend/src/modules/*` | `backend/src/modules/{businesses,catalog,parties,transactions}/` | Phase 02 modules + Phase 03 `transactions` (`orders`, `expenses`, `transactions`). |
+| `backend/src/modules/*` | `backend/src/modules/{businesses,catalog,parties,transactions,dashboards}/` | Phase 02–05 modules. |
 | SQL migrations | `Database/001_*.sql`–`008_*.sql` | Numbered SQL run by `Database/migrate.js` (see ADR-002, ADR-003). |
 | DB pool | `Database/db.js` | Shared by auth and new modules. |
 | `backend/src/seeds/` | `backend/src/seeds/demo-business.js` | Labelled SAMPLE seed data. |

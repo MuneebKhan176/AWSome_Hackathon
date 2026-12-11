@@ -2,7 +2,7 @@
 
 AWSome Build Hackathon 1.0 (GIKI). React + Tailwind frontend, Node/Express API + background worker, PostgreSQL 17 on a **standard Amazon RDS for PostgreSQL DB instance**, using the 14-table **Reduced MVP Architecture** (ADR-003).
 
-**Current phase:** Phases 01-04 code complete (runtime contract, multi-tenant foundation, master data, validation hardening, orders & expenses in `business_transactions`, simple stock on `products.current_stock`). Next: Phase 05 (three dashboards). Status: [docs/progress/PHASE_STATUS.md](docs/progress/PHASE_STATUS.md).
+**Current phase:** Phases 01-05 code complete (runtime contract, multi-tenant foundation, master data, validation hardening, orders & expenses, simple stock, and three analytics dashboards). Next: Phase 06 (business directory + QR). Status: [docs/progress/PHASE_STATUS.md](docs/progress/PHASE_STATUS.md).
 
 ## Setup (Node.js 20.6+)
 
@@ -42,8 +42,7 @@ curl http://127.0.0.1:5000/api/health/ready
 ```bash
 npm test -w backend                                   # unit + mocked API validation tests (no database)
 # Database integration tests: use the same master credentials from backend/.env
-RUN_DB_TESTS=1 node --env-file=.env --test test/tenant-isolation.test.js   # from backend/
-RUN_DB_TESTS=1 node --env-file=.env --test test/transactions.test.js       # from backend/
+RUN_DB_TESTS=1 node --env-file=.env --test test/tenant-isolation.test.js test/transactions.test.js test/dashboards.test.js   # from backend/
 ```
 
 ## API
@@ -62,9 +61,10 @@ Business routes need `Authorization: Bearer <token>`; tenant routes also need `X
 | Orders (`SALE`) | `GET/POST /api/orders` · `GET /api/orders/:id` · `POST /api/orders/:id/{complete,payment,cancel}` |
 | Expenses (`EXPENSE`) | `GET /api/expenses/categories` · `GET/POST /api/expenses` · `GET /api/expenses/:id` · `POST /api/expenses/:id/{mark-paid,cancel}` |
 | Transactions | `GET /api/transactions` · `GET /api/transactions/:id` |
+| Dashboards | `GET /api/dashboards/{spendings,orders,earnings}` |
 | Audit | `GET /api/audit-logs` |
 
-Contracts, roles and validation rules: [docs/phases/PHASE-02.md](docs/phases/PHASE-02.md), [docs/phases/PHASE-03.md](docs/phases/PHASE-03.md), and [docs/phases/PHASE-04.md](docs/phases/PHASE-04.md).
+Contracts, roles and validation rules: [docs/phases/PHASE-02.md](docs/phases/PHASE-02.md), [docs/phases/PHASE-03.md](docs/phases/PHASE-03.md), [docs/phases/PHASE-04.md](docs/phases/PHASE-04.md), and [docs/phases/PHASE-05.md](docs/phases/PHASE-05.md).
 
 ## Docker deployment (EC2 + Amazon RDS)
 

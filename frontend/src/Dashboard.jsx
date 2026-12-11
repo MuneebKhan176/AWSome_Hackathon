@@ -3,10 +3,12 @@ import { api } from './api';
 import OrdersPage from './OrdersPage';
 import ExpensesPage from './ExpensesPage';
 import TransactionsPage from './TransactionsPage';
+import DashboardsPage from './DashboardsPage';
 import { formatMoney } from './txUtils';
 
 const NAV = [
   { group: 'WORKSPACE', items: [{ id: 'overview', label: 'Overview', icon: '⌂' }, { id: 'business', label: 'Business profile', icon: '▦' }, { id: 'branches', label: 'Branches', icon: '⌖' }, { id: 'members', label: 'Team & access', icon: '♙' }] },
+  { group: 'ANALYTICS', items: [{ id: 'dashboard-spendings', label: 'Spendings', icon: '◔' }, { id: 'dashboard-orders', label: 'Orders insights', icon: '▥' }, { id: 'dashboard-earnings', label: 'Earnings', icon: '◈' }] },
   { group: 'OPERATIONS', items: [{ id: 'orders', label: 'Orders', icon: '🧾' }, { id: 'expenses', label: 'Expenses', icon: '💸' }, { id: 'transactions', label: 'Transactions', icon: '⇄' }] },
   { group: 'MANAGEMENT', items: [{ id: 'products', label: 'Products', icon: '▤' }, { id: 'categories', label: 'Categories', icon: '▧' }, { id: 'units', label: 'Units', icon: '◫' }, { id: 'stock-locations', label: 'Stock locations', icon: '⌗' }, { id: 'customers', label: 'Customers', icon: '♧' }, { id: 'suppliers', label: 'Suppliers', icon: '♜' }] },
   { group: 'ADMINISTRATION', items: [{ id: 'settings', label: 'Settings', icon: '⚙' }, { id: 'audit-logs', label: 'Activity log', icon: '≋' }] },
@@ -123,6 +125,7 @@ export default function Dashboard({ token, signOut }) {
   const [lookups, setLookups] = useState({ categories: [], units: [], branches: [], unitsById: {} });
   const [overviewSummary, setOverviewSummary] = useState({ orderCount: 0, salesTotal: 0, expenseCount: 0, expenseTotal: 0, productsCount: 0, customersCount: 0, lowStockCount: 0 });
   const [autoOpenCreate, setAutoOpenCreate] = useState(false);
+  const [drillFilters, setDrillFilters] = useState(null);
 
   const request = useCallback((path, options = {}) => api(path, { ...options, token, businessId: options.businessId === null ? undefined : businessId }), [token, businessId]);
 
@@ -319,10 +322,18 @@ export default function Dashboard({ token, signOut }) {
     setIncludeInactive(false);
     setLowStockOnly(false);
     setAutoOpenCreate(openCreateDrawer);
+    setDrillFilters(null);
+  };
+  const drillDown = (targetPage, filters) => {
+    setPage(targetPage);
+    setError('');
+    setNotice('');
+    setAutoOpenCreate(false);
+    setDrillFilters({ ...filters, _ts: Date.now() });
   };
   const visibleNav = useMemo(() => NAV.map((g) => ({
     ...g,
-    items: g.items.filter((i) => !(i.id === 'expenses' && business?.my_role && !canManageExpenses)),
+    items: g.items.filter((i) => !((i.id === 'expenses' || i.id === 'dashboard-spendings' || i.id === 'dashboard-earnings') && business?.my_role && !canManageExpenses)),
   })), [business?.my_role, canManageExpenses]);
 
   const displayColumns = config?.columns || [];
@@ -412,14 +423,16 @@ export default function Dashboard({ token, signOut }) {
 
                 <div className="mt-6 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
                   <section className="panel p-5">
-                    <div className="flex items-center justify-between"><div><h2 className="font-bold">Workspace modules</h2><p className="mt-1 text-xs text-neutral-500">Available Phase 04 operations, stock &amp; master data</p></div><span className="rounded-full bg-[#251a0b] px-3 py-1 text-xs font-semibold text-saffron">Phase 04</span></div>
+                    <div className="flex items-center justify-between"><div><h2 className="font-bold">Workspace modules</h2><p className="mt-1 text-xs text-neutral-500">Available Phase 05 analytics, operations, stock &amp; master data</p></div><span className="rounded-full bg-[#251a0b] px-3 py-1 text-xs font-semibold text-saffron">Phase 05</span></div>
                     <div className="mt-5 grid gap-2 sm:grid-cols-2">
                       {[
+                        ...(canManageExpenses ? [['Earnings dashboard', 'dashboard-earnings', 'Sales vs cost vs expenses and estimated operating earnings']] : []),
+                        ...(canManageExpenses ? [['Spendings dashboard', 'dashboard-spendings', 'Daily spend line and category doughnut breakdown']] : []),
+                        ['Orders insights', 'dashboard-orders', 'Daily order volume, value, and status distribution'],
                         ['Orders (SALE)', 'orders', 'Create orders with item/cost snapshots and status actions'],
                         ...(canManageExpenses ? [['Expenses (EXPENSE)', 'expenses', 'Record business spend by fixed category']] : []),
                         ['Transactions', 'transactions', 'Unified sales & expense ledger with date filters'],
-                        ['Products', 'products', 'Product catalogue, units and price history'],
-                        ['Customers', 'customers', 'Customer records and opt-in marketing consent'],
+                        ['Products', 'products', 'Product catalogue, stock levels and price history'],
                         ['Activity log', 'audit-logs', 'Append-only audit trail of all business writes'],
                       ].map(([title, id, desc]) => (
                         <button type="button" key={id} onClick={() => navTo(id)} className="rounded-xl border border-neutral-800 bg-neutral-950 p-4 text-left transition hover:border-saffron/50">
@@ -442,6 +455,18 @@ export default function Dashboard({ token, signOut }) {
               </div>
             )}
 
+            {page.startsWith('dashboard-') && (
+              <DashboardsPage
+                request={request}
+                business={business}
+                activeTab={page.replace('dashboard-', '')}
+                onTabChange={(tab) => navTo(`dashboard-${tab}`)}
+                onDrillDown={drillDown}
+                onOpenProducts={() => navTo('products')}
+                onError={setError}
+              />
+            )}
+
             {page === 'orders' && (
               <OrdersPage
                 request={request}
@@ -452,6 +477,7 @@ export default function Dashboard({ token, signOut }) {
                 autoOpenCreate={autoOpenCreate}
                 onClearAutoOpen={() => setAutoOpenCreate(false)}
                 onStockChanged={loadOverviewSummary}
+                initialFilters={drillFilters}
               />
             )}
 
@@ -463,6 +489,7 @@ export default function Dashboard({ token, signOut }) {
                 onNotice={setNotice}
                 autoOpenCreate={autoOpenCreate}
                 onClearAutoOpen={() => setAutoOpenCreate(false)}
+                initialFilters={drillFilters}
               />
             )}
 
@@ -471,6 +498,7 @@ export default function Dashboard({ token, signOut }) {
                 request={request}
                 business={business}
                 onError={setError}
+                initialFilters={drillFilters}
               />
             )}
 

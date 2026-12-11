@@ -36,5 +36,7 @@ KarobarPulse is one Node.js modular monolith (Express 5, CommonJS JavaScript) ru
 | Cancel `PENDING` `SALE` order | ✓ | ✓ | ✓ (own branch if restricted) | |
 | Cancel `COMPLETED` `SALE` order | ✓ | ✓ | | |
 | Read / create / mark-paid / cancel `EXPENSE` | ✓ | ✓ (own branch if restricted) | | |
+| View Orders dashboard (`GET /dashboards/orders`) | ✓ | ✓ (own branch if restricted) | ✓ (own branch if restricted) | ✓ (own branch if restricted) |
+| View Spendings & Earnings dashboards | ✓ | ✓ (own branch if restricted) | | |
 
 A membership with `branch_id` set is branch-restricted: branch, stock-location, and transaction reads/writes are limited to that branch.

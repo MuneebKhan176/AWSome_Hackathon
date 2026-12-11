@@ -7,7 +7,7 @@ import {
   statusBadgeClass,
 } from './txUtils';
 
-export default function TransactionsPage({ request, business, onError }) {
+export default function TransactionsPage({ request, business, onError, initialFilters = null }) {
   const role = business?.my_role;
   const branchRestricted = business?.my_branch_id;
   const currency = business?.default_currency || 'PKR';
@@ -19,13 +19,23 @@ export default function TransactionsPage({ request, business, onError }) {
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
 
-  const [typeFilter, setTypeFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [branchFilter, setBranchFilter] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [typeFilter, setTypeFilter] = useState(initialFilters?.type || '');
+  const [statusFilter, setStatusFilter] = useState(initialFilters?.status || '');
+  const [branchFilter, setBranchFilter] = useState(initialFilters?.branch_id || '');
+  const [fromDate, setFromDate] = useState(initialFilters?.from || '');
+  const [toDate, setToDate] = useState(initialFilters?.to || '');
   const [search, setSearch] = useState('');
   const [detail, setDetail] = useState(null);
+
+  useEffect(() => {
+    if (!initialFilters) return;
+    setTypeFilter(initialFilters.type || '');
+    setStatusFilter(initialFilters.status || '');
+    setBranchFilter(initialFilters.branch_id || '');
+    setFromDate(initialFilters.from || '');
+    setToDate(initialFilters.to || '');
+    setOffset(0);
+  }, [initialFilters]);
 
   const load = useCallback(async () => {
     setLoading(true);

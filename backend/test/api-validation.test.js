@@ -228,6 +228,74 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
         insertedTx.set(row.id, row);
         return { rows: [row] };
       }
+      if (s.startsWith('SELECT id FROM business_branches WHERE business_id = $1 AND id = $2')) {
+        return { rows: (params[1] === branch1Id || params[1] === branch2Id) ? [{ id: params[1] }] : [] };
+      }
+      if (s.startsWith('WITH days AS ( SELECT generate_series')) {
+        if (s.includes('AS expenses,')) {
+          return {
+            rows: [{
+              date: '2026-12-10',
+              revenue: '1000.0000',
+              cost_total: '600.0000',
+              expenses: '250.0000',
+              sale_count: 2,
+              expense_count: 1,
+              has_incomplete_cost: true,
+            }],
+          };
+        }
+        if (s.includes('AS order_count')) {
+          return { rows: [{ date: '2026-12-10', order_count: 2, order_value: '1000.0000' }] };
+        }
+        return { rows: [{ date: '2026-12-10', amount: '250.0000', count: 1 }] };
+      }
+      if (s.includes('GROUP BY t.category')) {
+        return { rows: [{ category: 'RENT', amount: '250.0000', count: 1 }] };
+      }
+      if (s.includes('GROUP BY t.transaction_status')) {
+        return { rows: [{ status: 'COMPLETED', count: 2, amount: '1000.0000' }] };
+      }
+      if (s.includes('AS current_spend')) {
+        return {
+          rows: [{
+            current_spend: '250.0000',
+            current_count: 1,
+            unpaid_spend: '50.0000',
+            prev_spend: '200.0000',
+            prev_count: 1,
+          }],
+        };
+      }
+      if (s.includes('AS current_orders')) {
+        return {
+          rows: [{
+            current_orders: 2,
+            current_value: '1000.0000',
+            paid_value: '1000.0000',
+            unpaid_value: '0.0000',
+            prev_orders: 1,
+            prev_value: '500.0000',
+          }],
+        };
+      }
+      if (s.includes('AS curr_revenue')) {
+        return {
+          rows: [{
+            curr_revenue: '1000.0000',
+            curr_cost: '600.0000',
+            curr_incomplete_orders: 1,
+            curr_incomplete_revenue: '400.0000',
+            prev_revenue: '800.0000',
+            prev_cost: '500.0000',
+            curr_expenses: '250.0000',
+            prev_expenses: '200.0000',
+          }],
+        };
+      }
+      if (s.includes('AS missing_cost_products')) {
+        return { rows: [{ missing_cost_products: 1, active_products: 3 }] };
+      }
       if (s.startsWith('SELECT * FROM business_settings WHERE business_id = $1 FOR UPDATE')) {
         return { rows: [{ id: randomUUID(), business_id: bizId, preferences: {} }] };
       }
@@ -452,5 +520,42 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
     assert.equal(okExp.status, 201);
     assert.equal(okExp.body.data.type, 'EXPENSE');
     assert.equal(okExp.body.data.amount, '45000.0000');
+  });
+
+  await t.test('validates Phase 05 dashboard queries, role access, and earnings math', async () => {
+    currentActorSub = 'sub-cashier';
+    currentRole = 'CASHIER';
+    currentBranch = branch1Id;
+
+    assert.equal((await call(cashierToken, 'GET', '/dashboards/spendings')).status, 403);
+    assert.equal((await call(cashierToken, 'GET', '/dashboards/earnings')).status, 403);
+    assert.equal((await call(cashierToken, 'GET', `/dashboards/orders?branch_id=${branch2Id}`)).status, 403);
+    assert.equal((await call(cashierToken, 'GET', '/dashboards/orders?from=2026-12-10&to=2026-12-11')).status, 200);
+
+    currentActorSub = 'sub-owner';
+    currentRole = 'OWNER';
+    currentBranch = null;
+
+    assert.equal((await call(ownerToken, 'GET', '/dashboards/spendings?unknown=1')).status, 400);
+    assert.equal((await call(ownerToken, 'GET', '/dashboards/orders?from=2026-02-30')).status, 400);
+    assert.equal((await call(ownerToken, 'GET', '/dashboards/earnings?from=2026-12-12&to=2026-12-10')).status, 400);
+    assert.equal((await call(ownerToken, 'GET', '/dashboards/earnings?from=2025-01-01&to=2026-12-10')).status, 400);
+
+    const spend = await call(ownerToken, 'GET', '/dashboards/spendings?from=2026-12-10&to=2026-12-10');
+    assert.equal(spend.status, 200);
+    assert.equal(spend.body.data.kpis.total_spend.current, '250.0000');
+    assert.equal(spend.body.data.kpis.total_spend.pct_change, '25.00');
+    assert.equal(spend.body.data.by_category[0].share_pct, '100.00');
+
+    const ord = await call(ownerToken, 'GET', '/dashboards/orders?from=2026-12-10&to=2026-12-10');
+    assert.equal(ord.status, 200);
+    assert.equal(ord.body.data.kpis.average_order_value, '500.0000');
+
+    const earn = await call(ownerToken, 'GET', '/dashboards/earnings?from=2026-12-10&to=2026-12-10');
+    assert.equal(earn.status, 200);
+    assert.equal(earn.body.data.kpis.gross_profit.current, '400.0000');
+    assert.equal(earn.body.data.kpis.estimated_operating_earnings.current, '150.0000');
+    assert.equal(earn.body.data.estimate_notice.is_incomplete, true);
+    assert.equal(earn.body.data.estimate_notice.products_missing_cost_count, 1);
   });
 });

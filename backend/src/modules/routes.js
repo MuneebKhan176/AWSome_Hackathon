@@ -16,5 +16,6 @@ router.use('/parties/suppliers', tenant, require('./parties/suppliers'));
 router.use('/orders', tenant, require('./transactions/orders'));
 router.use('/expenses', tenant, require('./transactions/expenses'));
 router.use('/transactions', tenant, require('./transactions/transactions'));
+router.use('/dashboards', tenant, require('./dashboards/routes'));
 
 module.exports = router;
