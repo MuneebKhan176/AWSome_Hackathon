@@ -22,8 +22,9 @@ const pool = new Pool({
   host, port, user, ssl,
   database: env.DB_NAME || 'postgres',
   password: env.DB_PASSWORD || (() => signer.getAuthToken()),
-  max: 10,
-  connectionTimeoutMillis: 8000,
+  max: Number(env.DB_POOL_MAX || 10),
+  min: Number(env.DB_POOL_MIN || 0),
+  connectionTimeoutMillis: Number(env.DB_CONNECTION_TIMEOUT_MS || 8000),
 });
 pool.on('error', (err) => console.error('Database pool error:', err.message));
 
