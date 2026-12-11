@@ -73,7 +73,7 @@ CREATE POLICY business_support_policy_chunks_delete ON business_support_policy_c
   FOR DELETE USING (business_id = app_current_business_id());
 
 GRANT SELECT ON TABLE business_support_policy_chunks TO karobar_support_reader;
-GRANT SELECT (bot_enabled, updated_at) ON TABLE business_support_settings TO karobar_support_reader;
+GRANT SELECT (business_id, bot_enabled, updated_at) ON TABLE business_support_settings TO karobar_support_reader;
 
 DROP POLICY IF EXISTS support_customer_business_history_read ON businesses;
 CREATE POLICY support_customer_business_history_read ON businesses
