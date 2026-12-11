@@ -8,6 +8,7 @@ function check(rules) {
       name: text(body.name).trim(),
       email: text(body.email).trim().toLowerCase(),
       password: text(body.password),
+      account_role: text(body.account_role || 'BUSINESS').trim().toUpperCase(),
     };
     for (const [ok, message] of rules(data)) {
       if (!ok) return res.status(400).json({ error: message });
@@ -23,6 +24,7 @@ exports.signup = check((d) => [
   [d.name.length >= 2 && d.name.length <= 60, 'Name must be 2 to 60 characters'],
   email(d),
   [d.password.length >= 8 && Buffer.byteLength(d.password) <= 72, 'Password must be 8 to 72 characters'],
+  [['BUSINESS', 'CUSTOMER'].includes(d.account_role), 'Account role must be BUSINESS or CUSTOMER'],
   [/[A-Za-z]/.test(d.password) && /\d/.test(d.password), 'Password needs a letter and a number'],
 ]);
 

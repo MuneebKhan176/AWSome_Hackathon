@@ -11,8 +11,8 @@ export default function Auth({ mode, signIn }) {
     setError('');
     setBusy(true);
     try {
-      const { token } = await api(mode, { body: Object.fromEntries(new FormData(e.target)) });
-      signIn(token);
+      const session = await api(mode, { body: Object.fromEntries(new FormData(e.target)) });
+      signIn(session);
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -32,6 +32,15 @@ export default function Auth({ mode, signIn }) {
       <h1 className="mb-6 text-4xl font-extrabold">{signup ? 'Create your account' : 'Log in'}</h1>
       <form onSubmit={submit} className="space-y-4">
         {signup && field('Name', { name: 'name', minLength: 2, maxLength: 60, autoComplete: 'name' })}
+        {signup && (
+          <label className="block text-sm">
+            Account type
+            <select name="account_role" defaultValue="CUSTOMER" className="mt-1 w-full rounded-md border border-neutral-700 bg-neutral-950 p-3 text-base focus:border-saffron focus:outline-none">
+              <option value="CUSTOMER">Customer — browse stores and buy products</option>
+              <option value="BUSINESS">Business — register and manage a store</option>
+            </select>
+          </label>
+        )}
         {field('Email', { name: 'email', type: 'email', autoComplete: 'email' })}
         {field(signup ? 'Password (8+ characters, a letter and a number)' : 'Password', {
           name: 'password', type: 'password', minLength: signup ? 8 : 1, maxLength: 72,

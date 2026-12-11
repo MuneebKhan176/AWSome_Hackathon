@@ -10,7 +10,7 @@ const PURPOSE_CONFIG = {
   PAYMENT_PROOF: {
     folder: 'payment-proofs',
     mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
-    writeRoles: ['OWNER', 'MANAGER', 'CASHIER'],
+    writeRoles: ['OWNER', 'MANAGER', 'CASHIER', 'CUSTOMER'],
   },
   EXPENSE_RECEIPT: {
     folder: 'receipts',

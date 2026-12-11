@@ -28,12 +28,20 @@ const loadUser = async (req, res, next) => {
   if (!user) throw new AppError(401, 'Account not found', 'UNAUTHENTICATED');
   if (user.status !== 'ACTIVE') throw forbidden('This account is disabled');
   req.appUser = user;
-  req.ctx = { userId: user.id, authSubject: String(req.userId), requestId: req.requestId, correlationId: req.correlationId };
+  req.ctx = { userId: user.id, authSubject: String(req.userId), accountRole: req.accountRole || 'BUSINESS', requestId: req.requestId, correlationId: req.correlationId };
   next();
 };
 
 // Authenticated user, no business selected.
-const authenticated = [requireAuth, loadUser];
+function requireAccountRole(...roles) {
+  return (req, res, next) => {
+    if (!roles.includes(req.accountRole || 'BUSINESS')) throw forbidden('This account type cannot access this area');
+    next();
+  };
+}
+
+const authenticated = [requireAuth, requireAccountRole('BUSINESS'), loadUser];
+const customerAuthenticated = [requireAuth, requireAccountRole('CUSTOMER'), loadUser];
 
 const loadBusiness = async (req, res, next) => {
   const businessId = req.get('x-business-id');
@@ -75,4 +83,4 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { ROLES, authenticated, tenant, requireRole, resolveAppUser };
+module.exports = { ROLES, authenticated, customerAuthenticated, tenant, requireRole, requireAccountRole, resolveAppUser };

@@ -3,6 +3,7 @@
 const router = require('express').Router();
 const { tenant } = require('../platform/tenancy');
 
+router.use('/marketplace', require('./marketplace/routes')); // customer-only buyer marketplace
 router.use('/', require('./businesses/routes')); // /businesses, /business, /business/settings
 router.use('/business/branches', tenant, require('./businesses/branches'));
 router.use('/business/members', tenant, require('./businesses/memberships'));

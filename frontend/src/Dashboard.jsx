@@ -10,7 +10,7 @@ const NAV = [
   { group: 'WORKSPACE', items: [{ id: 'overview', label: 'Overview', icon: '⌂' }, { id: 'business', label: 'Business profile', icon: '▦' }, { id: 'branches', label: 'Branches', icon: '⌖' }, { id: 'payment-accounts', label: 'Wallets & accounts', icon: '▣' }, { id: 'members', label: 'Team & access', icon: '♙' }] },
   { group: 'ANALYTICS', items: [{ id: 'dashboard-spendings', label: 'Spendings', icon: '◔' }, { id: 'dashboard-orders', label: 'Orders insights', icon: '▥' }, { id: 'dashboard-earnings', label: 'Earnings', icon: '◈' }, { id: 'dashboard-wallets', label: 'Wallets analytics', icon: '◩' }] },
   { group: 'OPERATIONS', items: [{ id: 'orders', label: 'Orders', icon: '🧾' }, { id: 'expenses', label: 'Expenses', icon: '💸' }, { id: 'transactions', label: 'Transactions', icon: '⇄' }] },
-  { group: 'MANAGEMENT', items: [{ id: 'products', label: 'Products', icon: '▤' }, { id: 'categories', label: 'Categories', icon: '▧' }, { id: 'units', label: 'Units', icon: '◫' }, { id: 'stock-locations', label: 'Stock locations', icon: '⌗' }, { id: 'customers', label: 'Customers', icon: '♧' }, { id: 'suppliers', label: 'Suppliers', icon: '♜' }] },
+  { group: 'MANAGEMENT', items: [{ id: 'products', label: 'Products', icon: '▤' }, { id: 'categories', label: 'Categories', icon: '▧' }, { id: 'units', label: 'Units', icon: '◫' }, { id: 'stock-locations', label: 'Stock locations', icon: '⌗' }, { id: 'suppliers', label: 'Suppliers', icon: '♜' }] },
   { group: 'ADMINISTRATION', items: [{ id: 'settings', label: 'Settings', icon: '⚙' }, { id: 'audit-logs', label: 'Activity log', icon: '≋' }] },
 ];
 
@@ -394,9 +394,8 @@ export default function Dashboard({ token, signOut }) {
   const displayColumns = config?.columns || [];
   const canCreateResource = useMemo(() => {
     const r = business?.my_role;
-    if (!r) return false;
+    if (!r || page === 'customers') return false;
     if (page === 'branches') return r === 'OWNER';
-    if (page === 'customers') return ['OWNER', 'MANAGER', 'CASHIER'].includes(r);
     return ['OWNER', 'MANAGER'].includes(r);
   }, [business?.my_role, page]);
 

@@ -47,8 +47,9 @@ async function assertActiveBranch(client, businessId, branchId) {
 // The person must already have signed up through the existing auth system.
 router.post('/', requireRole('OWNER'), async (req, res) => {
   const { values: v } = parseBody(addFields, req.body);
-  const account = (await pool.query('SELECT id::text AS sub FROM users WHERE lower(email) = $1', [v.email])).rows[0];
+  const account = (await pool.query('SELECT id::text AS sub, account_role FROM users WHERE lower(email) = $1', [v.email])).rows[0];
   if (!account) throw notFound('No account uses that email yet. Ask them to sign up first.');
+  if (account.account_role !== 'BUSINESS') throw badRequest('Customer accounts cannot be added to a business team. Invite a business account instead.');
   const user = await resolveAppUser(account.sub);
 
   const member = await withTenant(req.ctx, async (c) => {

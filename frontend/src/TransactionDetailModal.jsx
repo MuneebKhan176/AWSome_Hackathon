@@ -69,6 +69,11 @@ export default function TransactionDetailModal({ tx, currency = 'PKR', token = n
               Verification: {formatLabel(tx.payment_approval_status)}
             </span>
           )}
+          {isSale && (
+            <span className={`rounded-full border border-neutral-800 bg-neutral-950 px-3 py-1 text-xs font-semibold text-neutral-300 ${statusBadgeClass(tx.fulfillment_status || 'NOT_STARTED')}`}>
+              Fulfillment: {formatLabel(tx.fulfillment_status || 'NOT_STARTED')}
+            </span>
+          )}
           {isSale && tx.has_incomplete_cost && (
             <span className="rounded-full border border-amber-900/70 bg-[#251a0b] px-3 py-1 text-xs text-saffron">
               Incomplete cost estimate
@@ -157,6 +162,14 @@ export default function TransactionDetailModal({ tx, currency = 'PKR', token = n
                 {tx.description}
               </div>
             )}
+
+            <div className="mt-4 rounded-xl border border-neutral-800 bg-neutral-950 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-[.16em] text-saffron">Fulfillment & delivery</p>
+              <p className="mt-2 text-sm text-neutral-200">{formatLabel(tx.fulfillment_status || 'NOT_STARTED')}</p>
+              {tx.fulfillment_tracking_no && <p className="mt-1 text-xs text-neutral-400">Tracking reference: <strong className="text-white">{tx.fulfillment_tracking_no}</strong></p>}
+              {tx.fulfillment_note && <p className="mt-2 text-xs text-neutral-400">{tx.fulfillment_note}</p>}
+              {tx.fulfillment_updated_at && <p className="mt-2 text-[11px] text-neutral-500">Updated {formatDateTime(tx.fulfillment_updated_at)}</p>}
+            </div>
 
             {(tx.payment_account_id || tx.payment_proof_s3_key || showApprovalBadge) && (
               <div className="mt-4 grid gap-4 rounded-xl border border-neutral-800 bg-neutral-950 p-4 sm:grid-cols-[1.2fr_1fr]">

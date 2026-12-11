@@ -1,12 +1,12 @@
 const { resourceRouter } = require('../../platform/http/resource');
 const { t } = require('../../platform/http/validate');
-const { registerConflictMessages } = require('../../platform/http/errors');
+const { registerConflictMessages, forbidden } = require('../../platform/http/errors');
 
 registerConflictMessages({ customers_code_unique: 'A customer with this code already exists' });
 
 const PHONE = { pattern: /^(?=(?:.*\d){5,})[+0-9 ()-]{5,32}$/, patternMessage: 'phone has an invalid format' };
 
-module.exports = resourceRouter({
+const router = resourceRouter({
   table: 'customers',
   entityType: 'customer',
   fields: {

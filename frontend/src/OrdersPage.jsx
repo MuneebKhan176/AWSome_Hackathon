@@ -321,6 +321,12 @@ export default function OrdersPage({ request, token, business, settings, onError
         payment_account_id: order.payment_account_id || activePaymentAccounts[0]?.id || '',
         payment_proof_s3_key: '',
       });
+    } else if (kind === 'fulfillment') {
+      setActionForm({
+        fulfillment_status: order.fulfillment_status || 'PROCESSING',
+        fulfillment_tracking_no: order.fulfillment_tracking_no || '',
+        fulfillment_note: order.fulfillment_note || '',
+      });
     } else {
       setActionForm({ reason: '', payment_status: order.payment_status === 'PAID' ? 'REFUNDED' : order.payment_status });
     }
@@ -344,6 +350,7 @@ export default function OrdersPage({ request, token, business, settings, onError
         approve: 'approve-payment',
         reject: 'reject-payment',
         resubmit: 'resubmit-payment',
+        fulfillment: 'fulfillment',
       };
       const endpoint = endpointMap[kind];
       let body = {};
@@ -358,6 +365,12 @@ export default function OrdersPage({ request, token, business, settings, onError
           payment_account_id: actionForm.payment_account_id,
           payment_proof_s3_key: actionForm.payment_proof_s3_key,
         };
+      } else if (kind === 'fulfillment') {
+        body = {
+          fulfillment_status: actionForm.fulfillment_status,
+          fulfillment_tracking_no: actionForm.fulfillment_tracking_no?.trim() || null,
+          fulfillment_note: actionForm.fulfillment_note?.trim() || null,
+        };
       } else {
         body = { payment_method: actionForm.payment_method, payment_status: actionForm.payment_status };
       }
@@ -371,6 +384,7 @@ export default function OrdersPage({ request, token, business, settings, onError
         approve: `Payment verified and order ${order.reference_no} marked COMPLETED.`,
         reject: `Payment rejected for ${order.reference_no}; order remains PENDING.`,
         resubmit: `Updated payment screenshot submitted for ${order.reference_no}.`,
+        fulfillment: `Fulfillment updated for ${order.reference_no}.`,
       };
       onNotice(noticeMap[kind]);
       await Promise.all([loadOrders(), ...(kind === 'cancel' ? [loadLookups()] : [])]);
@@ -624,6 +638,9 @@ export default function OrdersPage({ request, token, business, settings, onError
           onClose={() => setDetailOrder(null)}
           actions={(
             <>
+              {canCreate && detailOrder.transaction_status === 'COMPLETED' && detailOrder.payment_status === 'PAID' && detailOrder.fulfillment_status !== 'DELIVERED' && (
+                <button type="button" className="btn-secondary" onClick={() => openAction('fulfillment', detailOrder)}>Update fulfillment</button>
+              )}
               {canApprovePayments && detailOrder.transaction_status === 'PENDING' && ['PENDING_APPROVAL', 'REJECTED'].includes(detailOrder.payment_approval_status) && (
                 <button type="button" className="btn" onClick={() => openAction('approve', detailOrder)}>Approve payment</button>
               )}
@@ -1011,7 +1028,8 @@ export default function OrdersPage({ request, token, business, settings, onError
                     : actionModal.kind === 'approve' ? 'Approve wallet payment'
                       : actionModal.kind === 'reject' ? 'Reject payment proof'
                         : actionModal.kind === 'resubmit' ? 'Resubmit payment screenshot'
-                          : 'Cancel order'}
+                          : actionModal.kind === 'fulfillment' ? 'Update fulfillment'
+                            : 'Cancel order'}
               </h2>
               <button type="button" onClick={() => setActionModal(null)} className="rounded-lg px-2 py-1 text-xl text-neutral-400 hover:bg-neutral-800">×</button>
             </div>
@@ -1097,6 +1115,23 @@ export default function OrdersPage({ request, token, business, settings, onError
                   {proofPreviewUrl && (
                     <img src={proofPreviewUrl} alt="New proof preview" className="mx-auto max-h-40 rounded-lg border border-neutral-800 object-contain" />
                   )}
+                </>
+              ) : actionModal.kind === 'fulfillment' ? (
+                <>
+                  <label className="block">
+                    <span className="field-label">Fulfillment status *</span>
+                    <select required className="field" value={actionForm.fulfillment_status || 'PROCESSING'} onChange={(e) => setActionForm({ ...actionForm, fulfillment_status: e.target.value })}>
+                      {['PROCESSING', 'SHIPPED', 'DELIVERED'].map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="field-label">Tracking number</span>
+                    <input className="field" maxLength={100} value={actionForm.fulfillment_tracking_no || ''} onChange={(e) => setActionForm({ ...actionForm, fulfillment_tracking_no: e.target.value })} placeholder="Courier / tracking reference" />
+                  </label>
+                  <label className="block">
+                    <span className="field-label">Fulfillment note</span>
+                    <textarea className="field" maxLength={240} rows={2} value={actionForm.fulfillment_note || ''} onChange={(e) => setActionForm({ ...actionForm, fulfillment_note: e.target.value })} placeholder="Optional delivery update" />
+                  </label>
                 </>
               ) : actionModal.kind === 'cancel' ? (
                 <>

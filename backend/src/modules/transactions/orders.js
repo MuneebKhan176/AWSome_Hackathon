@@ -60,6 +60,12 @@ const paymentFields = {
   payment_method: t.enumOf(PAYMENT_METHODS),
 };
 
+const fulfillmentFields = {
+  fulfillment_status: t.enumOf(['PROCESSING', 'SHIPPED', 'DELIVERED'], { required: true }),
+  fulfillment_tracking_no: t.string(100, { nullable: true }),
+  fulfillment_note: t.string(240, { nullable: true }),
+};
+
 const cancelFields = {
   reason: t.string(240, { required: true, min: 2 }),
   payment_status: t.enumOf(SALE_PAYMENT_STATUSES),
@@ -116,6 +122,25 @@ router.post('/:id/cancel', requireRole('OWNER', 'MANAGER', 'CASHIER'), async (re
   const id = requireUuidParam(req.params.id);
   const { values } = parseBody(cancelFields, req.body);
   res.json({ data: await svc.cancelOrder(req.ctx, id, values) });
+});
+
+router.post('/:id/fulfillment', requireRole('OWNER', 'MANAGER', 'CASHIER'), async (req, res) => {
+  const id = requireUuidParam(req.params.id);
+  const { values } = parseBody(fulfillmentFields, req.body);
+  const { withTenant } = require('../../platform/database');
+  const { writeAudit } = require('../../platform/audit');
+  const { conflict, notFound } = require('../../platform/http/errors');
+  const updated = await withTenant(req.ctx, async (c) => {
+    const before = (await c.query('SELECT * FROM business_transactions WHERE business_id = $1 AND id = $2 AND type = \'SALE\' FOR UPDATE', [req.ctx.businessId, id])).rows[0];
+    if (!before || (req.ctx.branchId && before.branch_id !== req.ctx.branchId)) throw notFound();
+    if (before.transaction_status !== 'COMPLETED' || before.payment_status !== 'PAID') throw conflict('Only paid, completed orders can move through fulfillment');
+    const ranks = { NOT_STARTED: 0, PROCESSING: 1, SHIPPED: 2, DELIVERED: 3 };
+    if (ranks[values.fulfillment_status] < ranks[before.fulfillment_status || 'NOT_STARTED']) throw conflict('Fulfillment status cannot move backwards');
+    const after = (await c.query('UPDATE business_transactions SET fulfillment_status = $3, fulfillment_tracking_no = $4, fulfillment_note = $5, fulfillment_updated_at = now() WHERE business_id = $1 AND id = $2 RETURNING *', [req.ctx.businessId, id, values.fulfillment_status, values.fulfillment_tracking_no ?? null, values.fulfillment_note ?? null])).rows[0];
+    await writeAudit(c, req.ctx, { action: 'order.fulfillment_updated', entityType: 'business_transaction', entityId: id, before, after });
+    return after;
+  });
+  res.json({ data: updated });
 });
 
 router.post('/:id/approve-payment', requireRole(...ROLES), async (req, res) => {

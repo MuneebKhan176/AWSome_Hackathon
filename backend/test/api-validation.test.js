@@ -536,7 +536,7 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
     const r3 = await call(ownerToken, 'GET', '/audit-logs?entity_type=Bad!Type');
     assert.equal(r3.status, 400);
     const r4 = await call(ownerToken, 'POST', '/parties/customers', { display_name: 'X', phone: '-----' });
-    assert.equal(r4.status, 400);
+    assert.equal(r4.status, 403);
   });
 
   await t.test('validates business_settings.preferences public profile metadata', async () => {
