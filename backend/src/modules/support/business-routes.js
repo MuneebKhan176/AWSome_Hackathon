@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const crypto = require('crypto');
 const { PutObjectCommand, GetObjectCommand, HeadObjectCommand, CopyObjectCommand, DeleteObjectCommand, S3Client } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { t, parseBody, parseQuery, requireUuidParam } = require('../../platform/http/validate');
@@ -48,7 +47,7 @@ async function extractPolicyText(req, target, pendingKey) {
 
   let parsed;
   try {
-    parsed = await fetch(agent.url.replace(/\\/+$/, '') + '/internal/parse-pdf-url', {
+    parsed = await fetch(agent.url.replace(/\/+$/, '') + '/internal/parse-pdf-url', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -79,7 +78,7 @@ async function extractPolicyText(req, target, pendingKey) {
   }
 
   const extracted = typeof result.text === 'string'
-    ? result.text.replace(/\\u0000/g, '').trim()
+    ? result.text.replace(/\u0000/g, '').trim()
     : '';
   if (extracted.length < 20) {
     throw unprocessable('No readable policy text was found in this PDF. Upload a text-based PDF or paste the policy text.');
