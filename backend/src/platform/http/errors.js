@@ -57,7 +57,7 @@ function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-va
     log.error('request_failed', { ...context, message: e.message, err });
   } else {
     // Log the reason for a 4xx rejection without logging request bodies or credentials.
-    log.warn('request_rejected', { ...context, message: e.message });
+    log.warn('request_rejected', { ...context, message: e.message, ...(e.details && { details: e.details }) });
   }
 
   res.status(e.status).json({ error: e.message, code: e.code, ...(e.details && { details: e.details }), requestId: req.requestId });
