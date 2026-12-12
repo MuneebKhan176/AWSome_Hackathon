@@ -204,7 +204,7 @@ export default function BusinessProfilePage({
 
             <div className="workspace-detail-strip mt-6">
               <span><span className="text-neutral-500">Currency</span><strong>{business?.default_currency || 'PKR'}</strong></span>
-              <span><span className="text-neutral-500">Business ID</span><strong>{business?.slug || '—'}</strong></span>
+              <span><span className="text-neutral-500">Store slug</span><strong>{business?.slug || '—'}</strong></span>
             </div>
           </section>
 
