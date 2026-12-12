@@ -104,9 +104,9 @@ export default function OverviewPage({
   };
 
   return (
-    <div className="space-y-5 fade-in">
+    <div className="dashboard-page space-y-7 fade-in">
       {/* Hero */}
-      <section className="hero-glow flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-neutral-800 p-5 sm:p-6">
+      <section className="dashboard-hero flex flex-wrap items-center justify-between gap-5 rounded-3xl border border-neutral-800 p-6 sm:p-8">
         <div className="flex items-center gap-4">
           <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-saffron/30 bg-black shadow-[0_0_30px_-8px_rgba(255,153,0,.6)]">
             {logoUrl ? (
@@ -128,7 +128,7 @@ export default function OverviewPage({
       </section>
 
       {/* KPIs */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard hero label="Sales" icon="◈" value={loading && !summary ? '…' : formatMoney(k?.order_value?.current ?? 0, currency)} pct={k?.order_value?.pct_change} spark={spark('order_value')} onClick={() => onNavigate('analytics')} />
         <StatCard label="Orders" icon="🧾" color="#38bdf8" value={loading && !summary ? '…' : String(k?.order_count?.current ?? 0)} pct={k?.order_count?.pct_change} spark={spark('order_count')} onClick={() => onNavigate('orders')} />
         <StatCard label="Avg order" icon="◔" color="#a78bfa" value={loading && !summary ? '…' : formatMoney(k?.average_order_value ?? 0, currency)} sub="per order" />
@@ -136,7 +136,7 @@ export default function OverviewPage({
       </div>
 
       {/* Chart + attention */}
-      <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid gap-5 2xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]">
         <Card title="Sales trend" action={<LinkBtn onClick={() => onNavigate('analytics')}>Full analytics →</LinkBtn>}>
           <LineSeriesChart
             data={daily}
@@ -168,7 +168,7 @@ export default function OverviewPage({
       </div>
 
       {/* Recent orders + stock */}
-      <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid gap-5 2xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]">
         <Card pad={false} title="Recent orders" action={<LinkBtn onClick={() => onNavigate('orders')}>View all →</LinkBtn>}>
           {recent.length === 0 ? (
             <Empty>
