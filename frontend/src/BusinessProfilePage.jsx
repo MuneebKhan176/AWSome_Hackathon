@@ -139,68 +139,190 @@ export default function BusinessProfilePage({
   };
 
   return (
-    <section className="max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[.18em] text-saffron">Workspace · Profile &amp; Branding</p>
-          <h1 className="mt-1 text-3xl font-extrabold">Business profile &amp; logo</h1>
-          <p className="mt-2 text-sm text-neutral-400">
-            Update your profile picture (used as your Business Logo across the workspace and storefront) and edit your business &amp; website details.
+    <section className="workspace-profile-page w-full space-y-6">
+      <div className="workspace-profile-heading flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[10px] font-extrabold uppercase tracking-[.22em] text-saffron">Workspace / Business profile</p>
+          <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Business identity</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-neutral-400">
+            Keep your business details, brand image, and customer-facing information accurate in one place.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary text-xs" onClick={() => onNavigate?.('branches')}>
-            Branches
-          </button>
-          <button type="button" className="btn-secondary text-xs" onClick={() => onNavigate?.('payment-accounts')}>
-            Wallets &amp; accounts
-          </button>
-          <button type="button" className="btn-secondary text-xs" onClick={() => onNavigate?.('members')}>
-            Team &amp; access
-          </button>
-          <button type="button" className="btn-secondary text-xs" onClick={() => onNavigate?.('settings')}>
-            Settings
-          </button>
-        </div>
+        <span className={isOwner ? 'workspace-access-pill workspace-access-owner' : 'workspace-access-pill'}>
+          <span className="workspace-access-dot" />
+          {isOwner ? 'Owner access' : 'View only'}
+        </span>
       </div>
 
-      {/* Business Logo / Profile Picture Card */}
-      <div className="panel p-5 sm:p-6">
-        <div className="flex flex-wrap items-center gap-6">
-          <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-neutral-800 bg-neutral-950">
-            {activeLogoSrc ? (
-              <img
-                src={activeLogoSrc}
-                alt={`${business?.display_name || 'Business'} logo`}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <span className="text-3xl font-black text-saffron">
-                {business?.display_name?.[0]?.toUpperCase() || user?.name?.[0]?.toUpperCase() || 'K'}
-              </span>
-            )}
-          </div>
-
-          <div className="min-w-0 flex-1 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold text-white">Profile picture &amp; Business logo</h2>
-              <span className="rounded-full border border-saffron/40 bg-[#251a0b] px-2.5 py-0.5 text-[11px] font-semibold text-saffron">
-                PNG or JPEG
-              </span>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(280px,.78fr)]">
+        <form onSubmit={handleSubmit} className="min-w-0 space-y-5">
+          <section className="workspace-profile-card">
+            <div className="workspace-section-heading">
+              <div className="workspace-section-index">01</div>
+              <div className="min-w-0">
+                <h2 className="text-base font-extrabold text-white">Business information</h2>
+                <p className="mt-1 text-xs leading-5 text-neutral-500">The core details used across your workspace.</p>
+              </div>
             </div>
-            <p className="text-xs text-neutral-400">
-              Upload a PNG or JPEG image (up to 10 MB). It becomes your workspace profile icon, business logo, and public storefront badge.
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+
+            <div className="mt-6 grid gap-x-4 gap-y-5 sm:grid-cols-2">
+              <label className="block min-w-0">
+                <span className="field-label">Business display name *</span>
+                <input
+                  required minLength={2} maxLength={160} disabled={!isOwner}
+                  className="field" value={val('display_name')}
+                  onChange={(e) => setForm({ ...form, display_name: e.target.value })}
+                  placeholder="Your business name"
+                />
+              </label>
+
+              <label className="block min-w-0">
+                <span className="field-label">Registered legal name</span>
+                <input
+                  maxLength={200} disabled={!isOwner} className="field"
+                  placeholder="Legal name (optional)" value={val('legal_name')}
+                  onChange={(e) => setForm({ ...form, legal_name: e.target.value })}
+                />
+              </label>
+
+              <label className="block min-w-0">
+                <span className="field-label">Business type</span>
+                <select disabled={!isOwner} className="field" value={val('business_type')} onChange={(e) => setForm({ ...form, business_type: e.target.value })}>
+                  {BUSINESS_TYPES.map((bt) => <option key={bt} value={bt}>{bt.replaceAll('_', ' ')}</option>)}
+                </select>
+              </label>
+
+              <label className="block min-w-0">
+                <span className="field-label">Business timezone</span>
+                <input
+                  disabled={!isOwner} className="field" value={val('timezone')}
+                  onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+                  placeholder="Asia/Karachi"
+                />
+              </label>
+            </div>
+
+            <div className="workspace-detail-strip mt-6">
+              <span><span className="text-neutral-500">Currency</span><strong>{business?.default_currency || 'PKR'}</strong></span>
+              <span><span className="text-neutral-500">Business ID</span><strong>{business?.slug || '—'}</strong></span>
+            </div>
+          </section>
+
+          <section className="workspace-profile-card">
+            <div className="workspace-section-heading">
+              <div className="workspace-section-index">02</div>
+              <div className="min-w-0">
+                <h2 className="text-base font-extrabold text-white">Public storefront</h2>
+                <p className="mt-1 text-xs leading-5 text-neutral-500">The details customers see when they discover your business.</p>
+              </div>
+            </div>
+
+            <label className="workspace-visibility-control mt-6">
+              <input
+                type="checkbox" disabled={!isOwner}
+                checked={Boolean(prefVal('public_profile_enabled'))}
+                onChange={(e) => setForm({ ...form, pref_public_profile_enabled: e.target.checked })}
+                className="workspace-toggle-input"
+              />
+              <span className="workspace-toggle-track" aria-hidden="true"><span /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold text-white">Show in customer marketplace</span>
+                <span className="mt-1 block text-xs leading-5 text-neutral-500">Allow customers to find your business and browse its public listings.</span>
+              </span>
+              <span className={prefVal('public_profile_enabled') ? 'workspace-visibility-state is-visible' : 'workspace-visibility-state'}>
+                {prefVal('public_profile_enabled') ? 'Visible' : 'Hidden'}
+              </span>
+            </label>
+
+            <div className="mt-6 grid gap-x-4 gap-y-5 sm:grid-cols-2">
+              <label className="block min-w-0">
+                <span className="field-label">Website URL</span>
+                <input disabled={!isOwner} className="field" placeholder="https://yourstore.com" value={prefVal('public_website')} onChange={(e) => setForm({ ...form, pref_public_website: e.target.value })} />
+              </label>
+
+              <label className="block min-w-0">
+                <span className="field-label">Public email</span>
+                <input type="email" disabled={!isOwner} className="field" placeholder="contact@yourstore.com" value={prefVal('public_email')} onChange={(e) => setForm({ ...form, pref_public_email: e.target.value })} />
+              </label>
+
+              <label className="block min-w-0">
+                <span className="field-label">Public phone</span>
+                <input disabled={!isOwner} className="field" placeholder="+92 300 1234567" value={prefVal('public_phone')} onChange={(e) => setForm({ ...form, pref_public_phone: e.target.value })} />
+              </label>
+
+              <label className="block min-w-0">
+                <span className="field-label">WhatsApp number</span>
+                <input disabled={!isOwner} className="field" placeholder="+92 300 1234567" value={prefVal('public_whatsapp')} onChange={(e) => setForm({ ...form, pref_public_whatsapp: e.target.value })} />
+              </label>
+
+              <label className="block min-w-0">
+                <span className="field-label">City</span>
+                <input disabled={!isOwner} className="field" placeholder="Lahore" value={prefVal('public_city')} onChange={(e) => setForm({ ...form, pref_public_city: e.target.value })} />
+              </label>
+
+              <label className="block min-w-0">
+                <span className="field-label">Street address</span>
+                <input disabled={!isOwner} className="field" placeholder="Shop #12, Main Market" value={prefVal('public_address')} onChange={(e) => setForm({ ...form, pref_public_address: e.target.value })} />
+              </label>
+
+              <label className="block min-w-0 sm:col-span-2">
+                <span className="field-label">About your business</span>
+                <textarea
+                  rows={4} disabled={!isOwner} className="field resize-y"
+                  placeholder="What you offer, what makes your store useful, and any pickup or delivery details…"
+                  value={prefVal('public_description')}
+                  onChange={(e) => setForm({ ...form, pref_public_description: e.target.value })}
+                />
+              </label>
+            </div>
+          </section>
+
+          <div className="workspace-save-row">
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-white">{isOwner ? 'Ready to update your profile?' : 'Profile access is read-only'}</p>
+              <p className="mt-1 text-xs leading-5 text-neutral-500">
+                {isOwner ? 'Your changes are applied to the workspace and public storefront.' : 'Ask the business owner to make changes to these details.'}
+              </p>
+            </div>
+            <button className="btn shrink-0" disabled={saving || !isOwner}>
+              {saving ? 'Saving changes…' : 'Save changes'}
+              {!saving && <span aria-hidden="true">→</span>}
+            </button>
+          </div>
+        </form>
+
+        <aside className="min-w-0 space-y-5">
+          <section className="workspace-profile-card workspace-brand-card">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-saffron">Brand assets</p>
+                <h2 className="mt-1 text-base font-extrabold text-white">Business logo</h2>
+              </div>
+              <span className="rounded-full border border-neutral-800 bg-[#0b0b0b] px-2.5 py-1 text-[10px] font-semibold text-neutral-400">PNG / JPEG</span>
+            </div>
+
+            <div className="workspace-logo-preview mt-5">
+              <div className="workspace-logo-frame">
+                {activeLogoSrc ? (
+                  <img src={activeLogoSrc} alt={\`\${business?.display_name || 'Business'} logo\`} className="h-full w-full object-cover" />
+                ) : (
+                  <span>{business?.display_name?.[0]?.toUpperCase() || user?.name?.[0]?.toUpperCase() || 'K'}</span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-white">{business?.display_name || 'Your business'}</p>
+                <p className="mt-1 text-xs leading-5 text-neutral-500">Used across your workspace and public storefront.</p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-col gap-2">
               {isOwner ? (
                 <>
-                  <label className="btn cursor-pointer px-4 py-2 text-xs">
-                    {uploadingLogo ? 'Uploading logo…' : activeLogoSrc ? 'Change logo (PNG/JPEG)' : 'Upload logo (PNG/JPEG)'}
+                  <label className="btn w-full cursor-pointer">
+                    {uploadingLogo ? 'Uploading logo…' : activeLogoSrc ? 'Replace logo' : 'Upload logo'}
                     <input
-                      type="file"
-                      accept="image/png,image/jpeg,.png,.jpg,.jpeg"
-                      disabled={uploadingLogo}
-                      className="hidden"
+                      type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+                      disabled={uploadingLogo} className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) handleLogoSelect(file);
@@ -209,197 +331,29 @@ export default function BusinessProfilePage({
                     />
                   </label>
                   {(activeLogoSrc || prefs.logo_s3_key) && (
-                    <button
-                      type="button"
-                      disabled={uploadingLogo}
-                      onClick={handleRemoveLogo}
-                      className="rounded-xl border border-neutral-800 px-3 py-2 text-xs text-red-400 hover:border-red-800 hover:bg-red-950/30"
-                    >
+                    <button type="button" disabled={uploadingLogo} onClick={handleRemoveLogo} className="workspace-remove-logo">
                       Remove logo
                     </button>
                   )}
                 </>
               ) : (
-                <p className="text-xs text-neutral-500">Only the business owner can change the business logo.</p>
+                <p className="rounded-xl border border-neutral-800 bg-[#0a0a0a] p-3 text-xs leading-5 text-neutral-500">Only the business owner can replace the logo.</p>
               )}
             </div>
-          </div>
-        </div>
-      </div>
+            <p className="mt-4 text-[10px] leading-5 text-neutral-600">Use a clear square image. Maximum file size: 10 MB.</p>
+          </section>
 
-      {/* Unified Business Identity + Website / Public Profile Editor */}
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <div className="panel grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
-            <div>
-              <h2 className="text-base font-bold text-white">Business identity</h2>
-              <p className="text-xs text-neutral-500">Core details for your workspace ({business?.default_currency || 'PKR'} · slug: {business?.slug})</p>
+          <section className="workspace-profile-card">
+            <p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-saffron">Profile at a glance</p>
+            <h2 className="mt-1 text-base font-extrabold text-white">Workspace details</h2>
+            <div className="mt-5 divide-y divide-neutral-800">
+              <div className="workspace-summary-row"><span>Business type</span><strong>{String(business?.business_type || '—').replaceAll('_', ' ')}</strong></div>
+              <div className="workspace-summary-row"><span>Your role</span><strong>{business?.my_role || 'Member'}</strong></div>
+              <div className="workspace-summary-row"><span>Public listing</span><strong className={prefVal('public_profile_enabled') ? 'text-emerald-300' : 'text-neutral-400'}>{prefVal('public_profile_enabled') ? 'Enabled' : 'Disabled'}</strong></div>
             </div>
-            <span className="rounded-full border border-neutral-800 bg-neutral-950 px-3 py-1 text-xs text-neutral-400">
-              Role: <strong className="text-saffron">{business?.my_role}</strong>
-            </span>
-          </div>
-
-          <label className="block">
-            <span className="field-label">Display name *</span>
-            <input
-              required
-              minLength={2}
-              maxLength={160}
-              disabled={!isOwner}
-              className="field"
-              value={val('display_name')}
-              onChange={(e) => setForm({ ...form, display_name: e.target.value })}
-            />
-          </label>
-
-          <label className="block">
-            <span className="field-label">Legal name</span>
-            <input
-              maxLength={200}
-              disabled={!isOwner}
-              className="field"
-              placeholder="Registered legal name (optional)"
-              value={val('legal_name')}
-              onChange={(e) => setForm({ ...form, legal_name: e.target.value })}
-            />
-          </label>
-
-          <label className="block">
-            <span className="field-label">Business type</span>
-            <select
-              disabled={!isOwner}
-              className="field"
-              value={val('business_type')}
-              onChange={(e) => setForm({ ...form, business_type: e.target.value })}
-            >
-              {BUSINESS_TYPES.map((bt) => (
-                <option key={bt} value={bt}>{bt.replaceAll('_', ' ')}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block">
-            <span className="field-label">Timezone</span>
-            <input
-              disabled={!isOwner}
-              className="field"
-              value={val('timezone')}
-              onChange={(e) => setForm({ ...form, timezone: e.target.value })}
-            />
-          </label>
-        </div>
-
-        <div className="panel grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
-          <div className="sm:col-span-2">
-            <h2 className="text-base font-bold text-white">Website &amp; public storefront profile</h2>
-            <p className="mt-1 text-xs text-neutral-500">
-              Edit your public website URL, contact channels, and marketplace visibility shown to customers.
-            </p>
-          </div>
-
-          <label className="flex h-11 items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950 px-3 sm:col-span-2">
-            <input
-              type="checkbox"
-              disabled={!isOwner}
-              checked={Boolean(prefVal('public_profile_enabled'))}
-              onChange={(e) => setForm({ ...form, pref_public_profile_enabled: e.target.checked })}
-              className="h-4 w-4 accent-[#ff9900]"
-            />
-            <span className="text-sm text-neutral-200">Show business in public customer marketplace &amp; directory</span>
-          </label>
-
-          <label className="block">
-            <span className="field-label">Website URL</span>
-            <input
-              disabled={!isOwner}
-              className="field"
-              placeholder="https://yourstore.example.com"
-              value={prefVal('public_website')}
-              onChange={(e) => setForm({ ...form, pref_public_website: e.target.value })}
-            />
-          </label>
-
-          <label className="block">
-            <span className="field-label">Public email</span>
-            <input
-              type="email"
-              disabled={!isOwner}
-              className="field"
-              placeholder="contact@yourstore.com"
-              value={prefVal('public_email')}
-              onChange={(e) => setForm({ ...form, pref_public_email: e.target.value })}
-            />
-          </label>
-
-          <label className="block">
-            <span className="field-label">Public phone</span>
-            <input
-              disabled={!isOwner}
-              className="field"
-              placeholder="+92 300 1234567"
-              value={prefVal('public_phone')}
-              onChange={(e) => setForm({ ...form, pref_public_phone: e.target.value })}
-            />
-          </label>
-
-          <label className="block">
-            <span className="field-label">WhatsApp</span>
-            <input
-              disabled={!isOwner}
-              className="field"
-              placeholder="+92 300 1234567"
-              value={prefVal('public_whatsapp')}
-              onChange={(e) => setForm({ ...form, pref_public_whatsapp: e.target.value })}
-            />
-          </label>
-
-          <label className="block">
-            <span className="field-label">City</span>
-            <input
-              disabled={!isOwner}
-              className="field"
-              placeholder="Lahore"
-              value={prefVal('public_city')}
-              onChange={(e) => setForm({ ...form, pref_public_city: e.target.value })}
-            />
-          </label>
-
-          <label className="block">
-            <span className="field-label">Address</span>
-            <input
-              disabled={!isOwner}
-              className="field"
-              placeholder="Shop #12, Main Market"
-              value={prefVal('public_address')}
-              onChange={(e) => setForm({ ...form, pref_public_address: e.target.value })}
-            />
-          </label>
-
-          <label className="block sm:col-span-2">
-            <span className="field-label">About your business (public description)</span>
-            <textarea
-              rows={3}
-              disabled={!isOwner}
-              className="field"
-              placeholder="Describe what your business sells and delivery/pickup details…"
-              value={prefVal('public_description')}
-              onChange={(e) => setForm({ ...form, pref_public_description: e.target.value })}
-            />
-          </label>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
-            {!isOwner ? (
-              <p className="text-xs text-neutral-500">Only the business owner can update profile and website settings.</p>
-            ) : (
-              <span className="text-xs text-neutral-500">Changes apply to your workspace and public store profile.</span>
-            )}
-            <button className="btn" disabled={saving || !isOwner}>
-              {saving ? 'Saving profile…' : 'Save profile & website info'}
-            </button>
-          </div>
-        </div>
-      </form>
+          </section>
+        </aside>
+      </div>
     </section>
   );
 }
