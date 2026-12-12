@@ -73,7 +73,7 @@ export function LineSeriesChart({
 
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-60 w-full overflow-visible select-none">
+      <svg viewBox={`0 0 ${W} ${H}`} className="dashboard-chart h-60 w-full overflow-visible select-none">
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={stroke} stopOpacity="0.28" />
@@ -91,8 +91,8 @@ export function LineSeriesChart({
             </g>
           );
         })}
-        {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
-        {linePath && <path d={linePath} fill="none" stroke={stroke} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
+        {areaPath && <path d={areaPath} className="chart-area-enter" fill={`url(#${gradId})`} />}
+        {linePath && <path d={linePath} className="chart-line-draw" fill="none" stroke={stroke} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
         {hovered && (
           <line x1={hovered.x} x2={hovered.x} y1={pad.top} y2={pad.top + plotH} stroke="#444" strokeDasharray="3 3" />
         )}
@@ -185,7 +185,7 @@ export function BarSeriesChart({
 
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-60 w-full overflow-visible select-none">
+      <svg viewBox={`0 0 ${W} ${H}`} className="dashboard-chart h-60 w-full overflow-visible select-none">
         {[0, 0.25, 0.5, 0.75, 1].map((t) => {
           const y = pad.top + plotH * (1 - t);
           return (
@@ -299,7 +299,7 @@ export function DoughnutChart({ items = [], total = '0.0000', currency = 'PKR', 
               strokeWidth={hoverIdx === s.idx ? strokeW + 5 : strokeW}
               strokeDasharray={`${s.len} ${circumference}`}
               strokeDashoffset={-s.offset}
-              className="cursor-pointer transition-all duration-150"
+              className="chart-donut-segment cursor-pointer transition-all duration-200"
               onMouseEnter={() => setHoverIdx(s.idx)}
               onMouseLeave={() => setHoverIdx(null)}
               onClick={() => onSelectCategory?.(s.category)}
@@ -408,7 +408,7 @@ export function MultiLineAreaChart({ data = [], currency = 'PKR', onSelectDay })
         ))}
       </div>
 
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-64 w-full overflow-visible select-none">
+      <svg viewBox={`0 0 ${W} ${H}`} className="dashboard-chart h-64 w-full overflow-visible select-none">
         <defs>
           {seriesMeta.map((s) => (
             <linearGradient key={s.key} id={`ear-${s.key}`} x1="0" y1="0" x2="0" y2="1">
@@ -431,8 +431,8 @@ export function MultiLineAreaChart({ data = [], currency = 'PKR', onSelectDay })
 
         {seriesMeta.map((s) => paths[s.key] && (
           <g key={s.key}>
-            <path d={paths[s.key].ap} fill={`url(#ear-${s.key})`} />
-            <path d={paths[s.key].lp} fill="none" stroke={s.color} strokeWidth="2.2" strokeLinejoin="round" />
+            <path d={paths[s.key].ap} className="chart-area-enter" fill={`url(#ear-${s.key})`} />
+            <path d={paths[s.key].lp} className="chart-line-draw" fill="none" stroke={s.color} strokeWidth="2.2" strokeLinejoin="round" />
           </g>
         ))}
 
@@ -539,7 +539,7 @@ export function WalletReceiptsBarChart({ wallets = [], currency = 'PKR', onSelec
         </span>
       </div>
 
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-64 w-full overflow-visible select-none">
+      <svg viewBox={`0 0 ${W} ${H}`} className="dashboard-chart h-64 w-full overflow-visible select-none">
         {[0, 0.25, 0.5, 0.75, 1].map((t) => {
           const y = pad.top + plotH * (1 - t);
           return (
@@ -687,7 +687,7 @@ export function WalletDistributionChart({ wallets = [], totalReceived = '0.0000'
               strokeWidth={hoverIdx === s.idx ? strokeW + 5 : strokeW}
               strokeDasharray={`${s.len} ${circumference}`}
               strokeDashoffset={-s.offset}
-              className="cursor-pointer transition-all duration-150"
+              className="chart-donut-segment cursor-pointer transition-all duration-200"
               onMouseEnter={() => setHoverIdx(s.idx)}
               onMouseLeave={() => setHoverIdx(null)}
               onClick={() => onSelectWallet?.(s)}
@@ -794,7 +794,7 @@ export function RingBreakdownChart({
               strokeWidth={hoverIdx === s.idx ? strokeW + 5 : strokeW}
               strokeDasharray={`${s.len} ${circumference}`}
               strokeDashoffset={-s.offset}
-              className="cursor-pointer transition-all duration-150"
+              className="chart-donut-segment cursor-pointer transition-all duration-200"
               onMouseEnter={() => setHoverIdx(s.idx)}
               onMouseLeave={() => setHoverIdx(null)}
               onClick={() => onSelectItem?.(s)}
