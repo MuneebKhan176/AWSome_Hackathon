@@ -240,7 +240,7 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
           <aside className="panel p-5">
             <div className="mb-5 rounded-xl border border-amber-900/50 bg-amber-950/15 p-4">
               <p className="text-sm font-bold text-amber-100">Prefer a person?</p>
-              <p className="mt-1 text-xs leading-5 text-neutral-400">Skip the assistant and send a request directly to the store team.</p>
+              <p className="mt-1 text-xs leading-5 text-neutral-400">Send a request directly to the store team whenever you need a person.</p>
               <button type="button" onClick={requestHuman} disabled={busy} className="btn-secondary mt-3 w-full border-amber-800 text-amber-100 hover:bg-amber-950/40">
                 Talk to a person →
               </button>
@@ -324,7 +324,7 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
               </div>
             )}
             <h3 className="font-bold">Assessment</h3>
-            <p className="mt-1 text-xs text-neutral-500">A human alert is never created unless the issue qualifies and you accept the handoff.</p>
+            <p className="mt-1 text-xs text-neutral-500">You decide when to involve the store team. The assistant’s recommendation is shown separately.</p>
             <div className="mt-4 rounded-xl bg-neutral-950 p-3">
               <p className="text-[10px] uppercase tracking-wider text-neutral-500">Policy match score</p>
               <p className="mt-1 text-2xl font-extrabold text-saffron">{Math.round(Number(assessment?.resolution_score || conversation.resolution_score || 0) * 100)}%</p>
