@@ -226,7 +226,10 @@ async function purchaseStock(ctx, body, idempotencyKey) {
     )).rows[0];
     if (!sellerOwner) throw conflict('The seller has no active owner account');
 
-    const productIds = body.items.map((item) => item.product_id);
+    const lockIds = [buyer.id, seller.id].sort();
+    await c.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', lockIds);
+    const orderedItems = [...body.items].sort((a, b) => a.product_id.localeCompare(b.product_id));
+    const productIds = orderedItems.map((item) => item.product_id);
     if (new Set(productIds).size !== productIds.length) {
       throw badRequest('Combine duplicate products into one line item');
     }
@@ -255,7 +258,7 @@ async function purchaseStock(ctx, body, idempotencyKey) {
     const costTotals = [];
     const stockUpdates = [];
     let hasIncompleteCost = false;
-    for (const item of body.items) {
+    for (const item of orderedItems) {
       const product = productMap.get(item.product_id);
       if (!product.track_inventory) throw badRequest(product.name + ' does not track inventory');
       if (significantDecimalPlaces(item.quantity) > product.decimal_places) {
@@ -324,7 +327,7 @@ async function purchaseStock(ctx, body, idempotencyKey) {
     if (!buyerBranchId) throw conflict('Your business has no active branch for stock receiving');
 
     const inventoryReceipt = [];
-    for (const item of body.items) {
+    for (const item of orderedItems) {
       const product = productMap.get(item.product_id);
       const quantity = formatFixed(parseFixed(item.quantity, QTY_SCALE), QTY_SCALE);
       const received = await receiveBuyerProduct(c, buyerId, seller, product, quantity);
@@ -421,7 +424,7 @@ async function getB2BPair(client, ctx, transactionId, side) {
   const currentType = isBuyer ? 'EXPENSE' : 'SALE';
   const currentChannel = isBuyer ? 'B2B_PURCHASE' : 'B2B_SALE';
   const current = (await client.query(
-    'SELECT * FROM business_transactions WHERE business_id = $1 AND id = $2 AND type = $3 AND source_channel = $4 FOR UPDATE',
+    'SELECT * FROM business_transactions WHERE business_id = $1 AND id = $2 AND type = $3 AND source_channel = $4',
     [ctx.businessId, transactionId, currentType, currentChannel]
   )).rows[0];
   if (!current) throw notFound('B2B transaction not found');

@@ -178,6 +178,22 @@ export default function DiscoverPage({ request, business, onError, onNotice, onO
     }
   };
 
+  const markPurchasePaid = async (purchase) => {
+    setBusy(true);
+    try {
+      await request('discover/purchases/' + purchase.id + '/payment', {
+        method: 'POST',
+        body: { payment_status: 'PAID', payment_method: purchase.payment_method || 'OTHER' },
+      });
+      onNotice('Payment recorded. The linked seller order and your expense are now marked paid.');
+      await loadPurchases();
+    } catch (error) {
+      onError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const cancelPurchase = async (purchase) => {
     const reason = window.prompt('Reason for cancelling this unpaid purchase:');
     if (!reason || reason.trim().length < 2) return;
@@ -422,9 +438,14 @@ export default function DiscoverPage({ request, business, onError, onNotice, onO
                       <td>{item.created_at ? new Date(item.created_at).toLocaleDateString() : '—'}</td>
                       <td>
                         {item.payment_status === 'UNPAID' && item.transaction_status === 'RECORDED' && (
-                          <button type="button" disabled={busy} className="text-xs font-semibold text-red-300 hover:underline" onClick={() => cancelPurchase(item)}>
-                            Cancel
-                          </button>
+                          <div className="flex items-center gap-3">
+                            <button type="button" disabled={busy} className="text-xs font-semibold text-emerald-300 hover:underline" onClick={() => markPurchasePaid(item)}>
+                              Mark paid
+                            </button>
+                            <button type="button" disabled={busy} className="text-xs font-semibold text-red-300 hover:underline" onClick={() => cancelPurchase(item)}>
+                              Cancel
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
