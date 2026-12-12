@@ -117,8 +117,15 @@ export default function CustomerDashboard({ token, signOut }) {
     }
   };
 
+  const getProductLimit = (product) => {
+    if (!product?.track_inventory) return 9999;
+    return Math.max(0, Number(product.current_stock) || 0);
+  };
+
   const setQuantity = (id, value) => {
-    const n = Math.max(0, Math.min(9999, Number(value) || 0));
+    const product = products.find((item) => item.id === id);
+    const limit = product ? getProductLimit(product) : 0;
+    const n = Math.max(0, Math.min(limit, 9999, Number(value) || 0));
     setCart((old) => {
       const next = { ...old };
       if (n <= 0) delete next[id]; else next[id] = n;
@@ -454,14 +461,17 @@ export default function CustomerDashboard({ token, signOut }) {
                                 <div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">Price</p><p className="mt-0.5 truncate text-lg font-extrabold text-saffron">{money(product.default_selling_price, store.default_currency)}</p></div>
                                 <p className="shrink-0 text-right text-[10px] font-medium text-neutral-500">{product.track_inventory ? product.current_stock + ' ' + product.unit_code + ' available' : product.unit_code}</p>
                               </div>
-                              <div className="mt-4 flex items-center gap-2">
-                                <div className="customer-stepper flex h-10 items-center rounded-xl border border-neutral-800 bg-[#080808]">
-                                  <button type="button" className="grid h-9 w-9 place-items-center text-base text-neutral-400 transition hover:text-saffron disabled:opacity-30" onClick={() => setQuantity(product.id, Math.max(0, (cart[product.id] || 0) - 1))} disabled={!cart[product.id]} aria-label={'Decrease ' + product.name + ' quantity'}>−</button>
-                                  <input aria-label={'Quantity for ' + product.name} type="number" min="0" max="9999" step={product.decimal_places > 0 ? 'any' : '1'} className="w-12 bg-transparent text-center text-sm font-bold text-white outline-none" value={cart[product.id] || ''} onChange={(e) => setQuantity(product.id, e.target.value)} placeholder="0" />
-                                  <button type="button" className="grid h-9 w-9 place-items-center text-base text-neutral-400 transition hover:text-saffron" onClick={() => setQuantity(product.id, (cart[product.id] || 0) + 1)} aria-label={'Increase ' + product.name + ' quantity'}>+</button>
+                              <div className="mt-4 flex flex-wrap items-center gap-3">
+                                <div className="customer-stepper" role="group" aria-label={product.name + ' quantity controls'}>
+                                  <button type="button" className="customer-stepper-button" onClick={() => setQuantity(product.id, (cart[product.id] || 0) - 1)} disabled={!cart[product.id]} aria-label={'Decrease ' + product.name + ' quantity'}>−</button>
+                                  <input aria-label={'Quantity for ' + product.name} type="number" min="0" max={getProductLimit(product)} step={product.decimal_places > 0 ? 'any' : '1'} className="customer-stepper-value" value={cart[product.id] || ''} onChange={(e) => setQuantity(product.id, e.target.value)} placeholder="0" />
+                                  <button type="button" className="customer-stepper-button customer-stepper-increase" onClick={() => setQuantity(product.id, (cart[product.id] || 0) + 1)} disabled={(cart[product.id] || 0) >= getProductLimit(product)} aria-label={'Increase ' + product.name + ' quantity'}>+</button>
                                 </div>
-                                <button type="button" className="btn flex-1" onClick={() => setQuantity(product.id, Math.max(1, cart[product.id] || 1))}>Add to cart</button>
+                                <button type="button" className="btn flex-1 min-w-[120px]" onClick={() => setQuantity(product.id, Math.min(getProductLimit(product), Math.max(1, cart[product.id] || 1)))} disabled={getProductLimit(product) <= 0}>
+                                  {getProductLimit(product) <= 0 ? 'Out of stock' : cart[product.id] ? 'Update cart' : 'Add to cart'}
+                                </button>
                               </div>
+                              {product.track_inventory && <p className="mt-2 text-[10px] text-neutral-500">Maximum order quantity: {getProductLimit(product)} {product.unit_code}</p>}
                             </div>
                           </article>
                         ))}
