@@ -207,6 +207,7 @@ export function BarSeriesChart({
                 width={b.w}
                 height={b.h > 0 ? b.h : 2}
                 rx={Math.min(4, b.w / 2)}
+                className="chart-bar-enter"
                 fill={b.c > 0 ? (active ? '#ffb84d' : '#ff9900') : '#222'}
               />
               <rect
@@ -582,6 +583,7 @@ export function WalletReceiptsBarChart({ wallets = [], currency = 'PKR', onSelec
                 width={barW}
                 height={Math.max(recVal > 0 ? 3 : 0, recH)}
                 rx="4"
+                className="chart-bar-enter"
                 fill="#34d399"
                 opacity={isHover ? 1 : 0.88}
               />
@@ -591,6 +593,7 @@ export function WalletReceiptsBarChart({ wallets = [], currency = 'PKR', onSelec
                 width={barW}
                 height={Math.max(pendVal > 0 ? 3 : 0, pendH)}
                 rx="4"
+                className="chart-bar-enter"
                 fill="#ff9900"
                 opacity={isHover ? 1 : 0.82}
               />
