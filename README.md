@@ -334,8 +334,9 @@ flowchart TB
     API --> AGENT[Internal support-agent]
     AGENT --> DB
     AGENT --> GEMINI[Google Gemini API]
-    AGENT --> S3
-    API --> WORKER[Background worker process]
+    API -- short-lived signed URL --> AGENT
+    AGENT -. reads PDF through signed HTTPS URL .-> S3
+    WORKER[Separate worker process]
     EC2[Amazon EC2] -. hosts .-> N
     EC2 -. hosts .-> API
     EC2 -. hosts .-> AGENT
@@ -355,7 +356,7 @@ The root `docker-compose.yml` defines these containers/jobs:
 | `support-agent` | Internal AI/customer-support service on port 7100 |
 | PostgreSQL | Runs separately on Amazon RDS, not as a production Compose database |
 
-The backend is gated on successful migrations. The support-agent is not a dependency of the main API, so an AI service outage should not prevent core business APIs from starting.
+The backend is gated on successful migrations. The support-agent is not a dependency of the main API, so an AI service outage should not prevent core business APIs from starting. The worker entrypoint currently provides startup checks, a database heartbeat and graceful shutdown; its job-handler list is empty, so asynchronous business jobs are not yet active.
 
 ### Request and tenant boundary
 
@@ -411,7 +412,7 @@ This section maps the AWS services to the actual application modules. It deliber
 - Keep the S3 bucket private and use short-lived, purpose-scoped presigned URLs.
 - Validate tenant ownership and object-key prefixes before issuing upload or view URLs.
 - Keep credentials and service tokens in private environment files; never commit them.
-- The support-agent uses a dedicated read-only database identity and does not receive the backend's master DB password.
+- The support-agent uses a dedicated read-only database identity and does not receive the backend's master DB password or S3 credentials. For policy PDFs, the backend supplies a short-lived signed HTTPS URL; the agent reads through that scoped URL.
 
 ## 🔐 Security & Data Design
 
