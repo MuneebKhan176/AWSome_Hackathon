@@ -90,8 +90,8 @@ export function StatCard({ label, value, sub = null, pct, invert = false, spark 
           <span className="text-base" style={{ color }}>{icon}</span>
         ) : null}
       </div>
-      <p className={`mt-2 text-2xl font-extrabold tracking-tight ${hero ? 'text-saffron' : 'text-white'}`}>{value}</p>
-      <div className="mt-1 flex min-h-[22px] items-center gap-2">
+      <p className={`mt-2 text-[clamp(1.35rem,2vw,1.8rem)] font-extrabold tracking-tight tabular-nums ${hero ? 'text-saffron' : 'text-white'}`}>{value}</p>
+      <div className="mt-2 flex min-h-[24px] flex-wrap items-center gap-2">
         {pct !== undefined && <Delta pct={pct} invert={invert} />}
         {sub && <span className="truncate text-[11px] text-neutral-500">{sub}</span>}
       </div>
@@ -103,9 +103,9 @@ export function StatCard({ label, value, sub = null, pct, invert = false, spark 
 /** Card with a compact title row. */
 export function Card({ title, hint = null, action = null, children, className = '', pad = true }) {
   return (
-    <section className={`panel ${pad ? 'p-5' : 'overflow-hidden'} ${className}`}>
+    <section className={`panel dashboard-panel ${pad ? 'p-5 sm:p-6 lg:p-7' : 'overflow-hidden'} ${className}`}>
       {(title || action) && (
-        <div className={`flex flex-wrap items-center justify-between gap-2 ${pad ? 'mb-4' : 'border-b border-neutral-800 px-5 py-4'}`}>
+        <div className={`flex flex-wrap items-center justify-between gap-2 ${pad ? 'mb-5' : 'border-b border-neutral-800 px-6 py-5'}`}>
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-white">{title}</h2>
             {hint && <p className="mt-0.5 text-[11px] text-neutral-500">{hint}</p>}
