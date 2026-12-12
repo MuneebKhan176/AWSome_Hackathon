@@ -381,3 +381,41 @@ button { cursor: pointer; }
 .chart-bar-enter { transform-box:fill-box; transform-origin:center bottom; animation:chart-bar-rise 760ms cubic-bezier(.2,.7,.2,1) both; }
 @keyframes chart-bar-rise { from { transform:scaleY(.04); opacity:.35; } to { transform:scaleY(1); opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .chart-bar-enter { animation:none !important; } }
+
+
+/* Customer product quantity stepper: clear targets, strong focus and stock-aware disabled state. */
+.customer-stepper {
+  display:inline-flex; height:44px; align-items:center; gap:4px;
+  border:1px solid #303030; border-radius:13px; background:#090909;
+  padding:4px; box-shadow:inset 0 1px 0 rgba(255,255,255,.025);
+  transition:border-color 160ms ease,box-shadow 160ms ease;
+}
+.customer-stepper:focus-within {
+  border-color:rgba(255,153,0,.6);
+  box-shadow:0 0 0 3px rgba(255,153,0,.09);
+}
+.customer-stepper-button {
+  display:grid; width:34px; height:34px; flex:0 0 34px; place-items:center;
+  border:1px solid #303030; border-radius:9px; background:#151515;
+  color:#e5e5e5; font-size:19px; font-weight:700; line-height:1;
+  transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms ease;
+}
+.customer-stepper-button:hover:not(:disabled) {
+  border-color:rgba(255,153,0,.55); background:#24190b; color:#ffb13b;
+}
+.customer-stepper-button:active:not(:disabled) { transform:scale(.94); }
+.customer-stepper-button:disabled {
+  cursor:not-allowed; border-color:#242424; background:#101010; color:#525252; opacity:.65;
+}
+.customer-stepper-increase { background:#21170a; border-color:rgba(255,153,0,.28); color:#ffb13b; }
+.customer-stepper-value {
+  width:48px; min-width:40px; border:0; outline:0; background:transparent;
+  color:#fff; text-align:center; font-size:14px; font-weight:800; font-variant-numeric:tabular-nums;
+}
+.customer-stepper-value:focus-visible { outline:0; }
+.customer-stepper-value::-webkit-inner-spin-button,
+.customer-stepper-value::-webkit-outer-spin-button { margin:0; -webkit-appearance:none; }
+.customer-stepper-value { appearance:textfield; -moz-appearance:textfield; }
+@media (prefers-reduced-motion:reduce) {
+  .customer-stepper,.customer-stepper-button { transition:none !important; }
+}
