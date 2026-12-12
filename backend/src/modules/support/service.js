@@ -256,33 +256,45 @@ async function requestHuman(ctx, conversationId) {
   const result = await withUser(ctx.userId, async (client) => {
     const sql = [
       'SELECT c.id, c.business_id, c.subject, c.category, c.priority, c.status,',
-      'c.escalation_recommended, c.escalation_score, u.full_name AS customer_name',
+      'c.human_requested_at, c.created_at, u.full_name AS customer_name',
       'FROM support_conversations c JOIN app_users u ON u.id = c.customer_user_id',
       'WHERE c.id = $1 AND c.customer_user_id = $2 FOR UPDATE',
     ].join(' ');
     const conversation = (await client.query(sql, [conversationId, ctx.userId])).rows[0];
     if (!conversation) throw notFound('Support conversation not found');
-    if (!conversation.escalation_recommended || conversation.escalation_score < 0.70 || conversation.status !== 'AI_HANDLED') {
-      throw conflict('This conversation has not met the support assistant’s human-escalation criteria');
+
+    // An accepted request is idempotent. Do not send duplicate business alerts
+    // when the customer clicks again or has the conversation open in two tabs.
+    if (['WAITING_HUMAN', 'IN_PROGRESS'].includes(conversation.status)) {
+      return { ...conversation, created: false };
     }
+    if (conversation.status !== 'AI_HANDLED') {
+      throw conflict('Send a follow-up message to reopen this conversation before requesting a person');
+    }
+
+    // The customer explicitly requested a person. This is separate from the
+    // AI's automatic high-severity recommendation and does not require its score.
     const update = [
       "UPDATE support_conversations SET status = 'WAITING_HUMAN', human_requested_at = now(), updated_at = now()",
       'WHERE id = $1 RETURNING id, business_id, subject, category, priority, status, human_requested_at, created_at',
     ].join(' ');
     const updated = (await client.query(update, [conversationId])).rows[0];
-    return { ...updated, customer_name: conversation.customer_name };
+    return { ...updated, customer_name: conversation.customer_name, created: true };
   });
-  publishSupportEvent(result.business_id, {
-    type: 'support.ticket.created',
-    payload: {
-      conversation_id: result.id, subject: result.subject, category: result.category,
-      priority: result.priority, status: result.status, customer_name: result.customer_name,
-      created_at: result.human_requested_at,
-    },
-  });
-  return result;
-}
 
+  if (result.created) {
+    publishSupportEvent(result.business_id, {
+      type: 'support.ticket.created',
+      payload: {
+        conversation_id: result.id, subject: result.subject, category: result.category,
+        priority: result.priority, status: result.status, customer_name: result.customer_name,
+        created_at: result.human_requested_at,
+      },
+    });
+  }
+  const { created, ...response } = result;
+  return response;
+}
 async function listBusinessConversations(ctx, status) {
   const sql = [
     'SELECT c.id, c.subject, c.category, c.priority, c.status, c.order_id, c.support_mode,',
