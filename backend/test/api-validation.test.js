@@ -173,6 +173,14 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
       if (s.startsWith('SELECT allow_negative_stock FROM business_settings')) {
         return { rows: [{ allow_negative_stock: allowNegativeStock }] };
       }
+      if (s.startsWith('SELECT t.*, b.name AS branch_name') && s.includes('WHERE t.business_id = $1 AND t.id = $2')) {
+        const row = insertedTx.get(params[1]);
+        return {
+          rows: row && row.business_id === params[0]
+            ? [{ ...row, branch_name: 'Main Branch', created_by_name: 'Owner User', payment_approved_by_name: null }]
+            : [],
+        };
+      }
       if (s.startsWith('SELECT * FROM business_transactions WHERE business_id = $1 AND id = $2')) {
         const row = insertedTx.get(params[1]);
         return { rows: row ? [row] : [] };
