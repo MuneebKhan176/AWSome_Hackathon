@@ -8,6 +8,8 @@ const {
   SALE_PAYMENT_STATUSES,
 } = require('./constants');
 const svc = require('./service');
+const b2b = require('../discover/service');
+const { badRequest } = require('../../platform/http/errors');
 
 const PHONE = /^(?=(?:.*\d){5,})[+0-9 ()-]{5,32}$/;
 
@@ -115,12 +117,23 @@ router.post('/:id/complete', requireRole('OWNER', 'MANAGER', 'CASHIER'), async (
 router.post('/:id/payment', requireRole('OWNER', 'MANAGER', 'CASHIER'), async (req, res) => {
   const id = requireUuidParam(req.params.id);
   const { values } = parseBody(paymentFields, req.body);
+  const existing = await svc.getTransactionById(req.ctx, id, 'SALE');
+  if (existing.source_channel === 'B2B_SALE') {
+    if (!['UNPAID', 'PAID'].includes(values.payment_status)) throw badRequest('B2B purchases support only PAID or UNPAID payment states');
+    const result = await b2b.updateB2BPayment(req.ctx, id, 'SELLER', values);
+    return res.json({ data: result.sale });
+  }
   res.json({ data: await svc.recordOrderPayment(req.ctx, id, values) });
 });
 
 router.post('/:id/cancel', requireRole('OWNER', 'MANAGER', 'CASHIER'), async (req, res) => {
   const id = requireUuidParam(req.params.id);
   const { values } = parseBody(cancelFields, req.body);
+  const existing = await svc.getTransactionById(req.ctx, id, 'SALE');
+  if (existing.source_channel === 'B2B_SALE') {
+    const result = await b2b.cancelB2B(req.ctx, id, 'SELLER', values.reason);
+    return res.json({ data: result.sale });
+  }
   res.json({ data: await svc.cancelOrder(req.ctx, id, values) });
 });
 
