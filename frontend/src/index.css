@@ -377,3 +377,7 @@ button { cursor: pointer; }
 @media (min-width:1280px) { .dashboard-page { gap:28px; } .dashboard-page .stat-card { min-height:158px; padding:24px; } }
 @media (max-width:639px) { .dashboard-hero { border-radius:20px; padding:20px; } .dashboard-panel { border-radius:17px; } .stat-card { min-height:136px; padding:17px; } .dashboard-page .dashboard-chart { height:auto; min-height:190px; } }
 @media (prefers-reduced-motion:reduce) { .chart-line-draw,.chart-area-enter { animation:none !important; stroke-dashoffset:0; opacity:1; } .dashboard-panel,.stat-card,.chart-donut-segment { transition:none !important; } }
+
+.chart-bar-enter { transform-box:fill-box; transform-origin:center bottom; animation:chart-bar-rise 760ms cubic-bezier(.2,.7,.2,1) both; }
+@keyframes chart-bar-rise { from { transform:scaleY(.04); opacity:.35; } to { transform:scaleY(1); opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .chart-bar-enter { animation:none !important; } }
