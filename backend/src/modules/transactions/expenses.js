@@ -8,6 +8,7 @@ const {
   EXPENSE_PAYMENT_STATUSES,
 } = require('./constants');
 const svc = require('./service');
+const b2b = require('../discover/service');
 
 const createExpenseFields = {
   branch_id: t.uuid({ nullable: true }),
@@ -72,12 +73,24 @@ router.post('/:id/mark-paid', requireRole('OWNER', 'MANAGER'), async (req, res) 
   const id = requireUuidParam(req.params.id);
   const hasBody = req.body !== undefined && (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body) || Object.keys(req.body).length > 0);
   const { values } = hasBody ? parseBody(markPaidFields, req.body, { partial: true }) : { values: {} };
+  const existing = await svc.getTransactionById(req.ctx, id, 'EXPENSE');
+  if (existing.source_channel === 'B2B_PURCHASE') {
+    const result = await b2b.updateB2BPayment(req.ctx, id, 'BUYER', {
+      payment_status: 'PAID', payment_method: values.payment_method || existing.payment_method,
+    });
+    return res.json({ data: result.purchase });
+  }
   res.json({ data: await svc.markExpensePaid(req.ctx, id, values) });
 });
 
 router.post('/:id/cancel', requireRole('OWNER', 'MANAGER'), async (req, res) => {
   const id = requireUuidParam(req.params.id);
   const { values } = parseBody(cancelFields, req.body);
+  const existing = await svc.getTransactionById(req.ctx, id, 'EXPENSE');
+  if (existing.source_channel === 'B2B_PURCHASE') {
+    const result = await b2b.cancelB2B(req.ctx, id, 'BUYER', values.reason);
+    return res.json({ data: result.purchase });
+  }
   res.json({ data: await svc.cancelExpense(req.ctx, id, values) });
 });
 
