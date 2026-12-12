@@ -287,7 +287,7 @@ export default function CustomerDashboard({ token, signOut }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-7 sm:px-6">
+      <main className="mx-auto w-full max-w-[1440px] space-y-7 px-4 py-7 sm:px-6 lg:px-8">
         {error && <div role="alert" className="rounded-xl border border-red-900 bg-red-950/40 p-3 text-sm text-red-300">{error}<button className="float-right" onClick={() => setError('')}>×</button></div>}
         {notice && <div className="rounded-xl border border-emerald-900 bg-emerald-950/30 p-3 text-sm text-emerald-300">{notice}<button className="float-right" onClick={() => setNotice('')}>×</button></div>}
 
@@ -396,7 +396,7 @@ export default function CustomerDashboard({ token, signOut }) {
                       <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-neutral-800 bg-[#080808] text-xl text-neutral-500">⌕</span>
                       <p className="mt-4 font-bold text-white">No stores in this view</p>
                       <p className="mt-1 text-sm text-neutral-500">Try a different search or select another business type.</p>
-                      <button type="button" className="mt-4 text-xs font-bold text-saffron hover:underline" onClick={() => { setStoreType('ALL'); setQuery(''); searchStores(); }}>Clear filters</button>
+                      <button type="button" className="mt-4 text-xs font-bold text-saffron hover:underline" onClick={() => { setStoreType('ALL'); setQuery(''); }}>Clear filters</button>
                     </div>
                   )}
                 </section>
