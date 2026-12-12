@@ -31,6 +31,7 @@ export default function CustomerDashboard({ token, signOut }) {
   const [dashboard, setDashboard] = useState({ store_count: 0, product_count: 0, new_store_count: 0, recently_registered: [] });
   const [stores, setStores] = useState([]);
   const [query, setQuery] = useState('');
+  const [storeType, setStoreType] = useState('ALL');
   const [store, setStore] = useState(null);
   const [supportEnabled, setSupportEnabled] = useState(false);
   const [products, setProducts] = useState([]);
@@ -97,7 +98,7 @@ export default function CustomerDashboard({ token, signOut }) {
     setBusy(true); setError('');
     try {
       const result = await api('marketplace/businesses', { token, query: { q: query, limit: 50 } });
-      setStores(result.data || []); setTab('discover');
+      setStores(result.data || []); setStoreType('ALL'); setTab('discover');
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
@@ -115,6 +116,11 @@ export default function CustomerDashboard({ token, signOut }) {
     ...p, quantity: cart[p.id], lineTotal: Number(p.default_selling_price) * cart[p.id],
   })), [products, cart]);
   const total = cartLines.reduce((sum, p) => sum + p.lineTotal, 0);
+  const storeTypes = useMemo(() => [...new Set(stores.map((item) => item.business_type).filter(Boolean))].sort(), [stores]);
+  const visibleStores = useMemo(
+    () => storeType === 'ALL' ? stores : stores.filter((item) => item.business_type === storeType),
+    [stores, storeType],
+  );
 
   const uploadProof = async (file) => {
     if (!store || !file) return;
@@ -218,16 +224,63 @@ export default function CustomerDashboard({ token, signOut }) {
     finally { setBusy(false); }
   };
 
-  if (loading) return <div className="flex min-h-screen items-center justify-center text-neutral-400">Loading your shopping dashboard…</div>;
+  if (loading) return (
+    <div className="customer-page min-h-screen text-white">
+      <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
+        <div className="mb-8 flex items-center justi      <header className="sticky top-0 z-40 border-b border-neutral-800/90 bg-[#080808]/95 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
+          <button
+            type="button"
+            className="group flex shrink-0 items-center gap-3 text-left"
+            onClick={() => { setStore(null); setTab('discover'); }}
+            aria-label="Karobar marketplace home"
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-saffron text-lg font-black text-black transition-transform duration-200 group-hover:rotate-[-5deg]">K</span>
+            <span className="leading-tight">
+              <span className="block text-lg font-extrabold tracking-tight">Karobar<span className="text-saffron">.</span></span>
+              <span className="block text-[9px] font-bold uppercase tracking-[.22em] text-neutral-500">Marketplace</span>
+            </span>
+          </button>
 
-  return (
-    <div className="min-h-screen bg-black text-white">
-      <header className="sticky top-0 z-30 border-b border-neutral-800 bg-black/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <button className="text-xl font-extrabold" onClick={() => { setStore(null); setTab('discover'); }}>Karobar<span className="text-saffron">.</span><span className="ml-2 text-xs font-medium text-neutral-500">SHOPPER</span></button>
-          <div className="flex items-center gap-2">
-            <button className={tab === 'discover' || tab === 'store' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => { setStore(null); setTab('discover'); }}>Discover stores</button>
-            <button className={tab === 'orders' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => { setStore(null); setSelectedOrder(null); setTab('orders'); }}>My orders</button>
+          <nav className="flex min-w-0 items-center gap-1 sm:gap-2" aria-label="Customer navigation">
+            <button
+              type="button"
+              aria-current={tab === 'discover' || tab === 'store' ? 'page' : undefined}
+              className={tab === 'discover' || tab === 'store' ? 'customer-nav-pill customer-nav-pill-active' : 'customer-nav-pill'}
+              onClick={() => { setStore(null); setTab('discover'); }}
+            >
+              <span className="hidden sm:inline">Discover</span><span className="sm:hidden">Explore</span>
+            </button>
+            <button
+              type="button"
+              aria-current={tab === 'orders' ? 'page' : undefined}
+              className={tab === 'orders' ? 'customer-nav-pill customer-nav-pill-active' : 'customer-nav-pill'}
+              onClick={() => { setStore(null); setSelectedOrder(null); setTab('orders'); }}
+            >
+              My orders
+            </button>
+            {supportEnabled && store && (
+              <button
+                type="button"
+                aria-current={tab === 'support' ? 'page' : undefined}
+                className={tab === 'support' ? 'customer-nav-pill customer-nav-pill-active' : 'customer-nav-pill'}
+                onClick={() => setTab('support')}
+              >
+                Support
+              </button>
+            )}
+          </nav>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {tab === 'store' && cartLines.length > 0 && (
+              <span className="hidden rounded-full border border-saffron/30 bg-[#251a0b] px-3 py-2 text-xs font-bold text-saffron md:inline-flex">
+                {cartLines.reduce((sum, item) => sum + item.quantity, 0)} in cart
+              </span>
+            )}
+            <button type="button" className="customer-signout" onClick={() => signOut('login')}>Sign out</button>
+          </div>
+        </div>
+      </header>251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => { setStore(null); setSelectedOrder(null); setTab('orders'); }}>My orders</button>
             {supportEnabled && store && <button className={tab === 'support' ? 'rounded-lg bg-[#251a0b] px-3 py-2 text-sm text-saffron' : 'rounded-lg px-3 py-2 text-sm text-neutral-400 hover:bg-neutral-900'} onClick={() => setTab('support')}>Store support</button>}
             <button className="btn-secondary px-3 py-2 text-sm" onClick={() => signOut('login')}>Sign out</button>
           </div>
@@ -240,79 +293,310 @@ export default function CustomerDashboard({ token, signOut }) {
 
         {(tab === 'discover' || tab === 'store') && (
           <>
-            <section className="overflow-hidden rounded-3xl border border-neutral-800 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-[#35200a] via-[#101010] to-black p-6 sm:p-9">
-              <p className="text-xs font-bold uppercase tracking-[.2em] text-saffron">Karobar marketplace</p>
-              <div className="mt-3 flex flex-col justify-between gap-5 md:flex-row md:items-end">
-                <div><h1 className="text-3xl font-extrabold sm:text-5xl">Find stores. Shop local.</h1><p className="mt-3 max-w-2xl text-sm text-neutral-300">Explore businesses that have opened their stores on Karobar, browse listings and track every order from your account.</p></div>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl border border-neutral-700 bg-black/40 px-3 py-3"><strong className="block text-xl">{dashboard.store_count || 0}</strong><span className="text-xs text-neutral-400">Stores</span></div>
-                  <div className="rounded-xl border border-neutral-700 bg-black/40 px-3 py-3"><strong className="block text-xl">{dashboard.product_count || 0}</strong><span className="text-xs text-neutral-400">Listings</span></div>
-                  <div className="rounded-xl border border-neutral-700 bg-black/40 px-3 py-3"><strong className="block text-xl">{dashboard.new_store_count || 0}</strong><span className="text-xs text-neutral-400">New in 30d</span></div>
-                </div>
-              </div>
-            </section>
-
             {tab === 'discover' ? (
-              <>
-                <form onSubmit={searchStores} className="flex flex-col gap-2 sm:flex-row">
-                  <input className="field flex-1" placeholder="Search stores, cities and descriptions…" value={query} onChange={(e) => setQuery(e.target.value)} />
-                  <button className="btn" disabled={busy}>{busy ? 'Searching…' : 'Search stores'}</button>
-                </form>
-                <section className="space-y-4">
-                  <div className="flex items-end justify-between gap-3"><div><h2 className="text-2xl font-bold">Explore businesses</h2><p className="mt-1 text-sm text-neutral-500">Only businesses with public stores enabled appear here.</p></div><span className="text-xs text-neutral-500">{stores.length} shown</span></div>
-                  {stores.length ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {stores.map((item) => (
-                      <article key={item.id} className="panel flex flex-col p-5">
-                        <div className="flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold">{item.display_name}</h3><p className="mt-1 text-xs text-saffron">{label(item.business_type)}</p></div><span className="rounded-lg bg-neutral-900 px-2 py-1 text-xs text-neutral-400">{item.product_count} listings</span></div>
-                        <p className="mt-3 min-h-12 text-sm text-neutral-400">{item.public_description || 'Browse the store catalogue and discover available products.'}</p>
-                        <div className="mt-4 flex items-center justify-between text-xs text-neutral-500"><span>{item.public_city || 'Pakistan'}</span><span>Registered {date(item.created_at)}</span></div>
-                        <button className="btn mt-5 w-full" onClick={() => openStore(item)} disabled={busy}>Open store</button>
-                      </article>
-                    ))}
-                  </div> : <div className="panel p-8 text-center text-sm text-neutral-500">No public stores found. Try another search.</div>}
-                </section>
-                <section className="panel p-5">
-                  <h2 className="text-lg font-bold">Recently registered stores</h2><p className="mt-1 text-sm text-neutral-500">New businesses appear as soon as they enable their public store.</p>
-                  <div className="mt-4 divide-y divide-neutral-800">
-                    {(dashboard.recently_registered || []).map((item) => <button key={item.id} onClick={() => openStore(item)} className="flex w-full items-center justify-between gap-3 py-3 text-left hover:text-saffron"><span className="font-medium">{item.display_name}<span className="ml-2 text-xs text-neutral-500">{item.public_city}</span></span><span className="text-xs text-neutral-500">{date(item.created_at)} →</span></button>)}
+              <div className="customer-rise space-y-8">
+                <section className="relative overflow-hidden rounded-3xl border border-neutral-800 bg-[#101010] p-6 sm:p-8 lg:p-10">
+                  <div className="absolute bottom-0 left-0 top-0 w-1 bg-saffron" />
+                  <div className="grid gap-8 lg:grid-cols-[1.25fr_.75fr] lg:items-end">
+                    <div className="pl-2">
+                      <p className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[.24em] text-saffron">
+                        <span className="h-1.5 w-1.5 rounded-full bg-saffron" />
+                        Your local marketplace
+                      </p>
+                      <h1 className="mt-4 max-w-2xl text-3xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl">
+                        Good finds are <span className="text-saffron">closer</span> than you think.
+                      </h1>
+                      <p className="mt-4 max-w-xl text-sm leading-6 text-neutral-400 sm:text-base">
+                        Explore independent businesses, browse their catalogues, and keep every purchase in one place.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                      <div className="customer-stat rounded-2xl border border-neutral-800 bg-[#0a0a0a] p-3 sm:p-4">
+                        <span className="block text-2xl font-extrabold tabular-nums sm:text-3xl">{dashboard.store_count || 0}</span>
+                        <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wider text-neutral-500 sm:text-xs">Stores</span>
+                      </div>
+                      <div className="customer-stat rounded-2xl border border-neutral-800 bg-[#0a0a0a] p-3 sm:p-4">
+                        <span className="block text-2xl font-extrabold tabular-nums sm:text-3xl">{dashboard.product_count || 0}</span>
+                        <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wider text-neutral-500 sm:text-xs">Products</span>
+                      </div>
+                      <div className="customer-stat rounded-2xl border border-neutral-800 bg-[#0a0a0a] p-3 sm:p-4">
+                        <span className="block text-2xl font-extrabold tabular-nums sm:text-3xl">{dashboard.new_store_count || 0}</span>
+                        <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wider text-neutral-500 sm:text-xs">New stores</span>
+                      </div>
+                    </div>
                   </div>
-                </section>
-              </>
-            ) : (
-              <div className="grid items-start gap-6 lg:grid-cols-[1fr_360px]">
-                <section className="space-y-4">
-                  <div className="flex items-center gap-3"><button className="text-sm text-saffron hover:underline" onClick={() => { setStore(null); setTab('discover'); }}>← All stores</button><div><h2 className="text-3xl font-extrabold">{store?.display_name}</h2><p className="text-xs text-neutral-500">{store?.public_profile?.public_city || 'Pakistan'} · {label(store?.business_type)}</p></div></div>
-                  {supportEnabled && <button type="button" className="btn-secondary w-full sm:w-auto" onClick={() => setTab('support')}>Ask this store’s support bot ↗</button>}
-                  {store?.public_profile?.public_description && <p className="rounded-xl border border-neutral-800 bg-neutral-950 p-4 text-sm text-neutral-300">{store.public_profile.public_description}</p>}
-                  {store?.public_profile?.public_website && <a className="text-sm text-saffron underline" href={store.public_profile.public_website} target="_blank" rel="noreferrer">Store website ↗</a>}
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {products.map((product) => (
-                      <article key={product.id} className="panel overflow-hidden">
-                        {imageUrls[product.id] ? <img src={imageUrls[product.id]} alt={product.name} className="h-44 w-full bg-neutral-950 object-contain" /> : <div className="flex h-36 items-center justify-center bg-neutral-950 text-4xl text-neutral-700">◇</div>}
-                        <div className="p-4">
-                          <p className="text-[10px] uppercase tracking-widest text-saffron">{product.category_name || 'Product'}</p><h3 className="mt-1 font-bold">{product.name}</h3>
-                          <p className="mt-1 line-clamp-2 min-h-10 text-xs text-neutral-500">{product.description || product.sku}</p>
-                          <div className="mt-3 flex items-center justify-between gap-2"><strong>{money(product.default_selling_price, store.default_currency)}</strong><span className="text-xs text-neutral-500">{product.track_inventory ? product.current_stock + ' ' + product.unit_code + ' available' : product.unit_code}</span></div>
-                          <div className="mt-3 flex gap-2"><input aria-label={'Quantity for ' + product.name} type="number" min="0" max="9999" step={product.decimal_places > 0 ? 'any' : '1'} className="field w-24" value={cart[product.id] || ''} onChange={(e) => setQuantity(product.id, e.target.value)} placeholder="Qty" /><button className="btn flex-1" onClick={() => setQuantity(product.id, Math.max(1, cart[product.id] || 1))}>Add to cart</button></div>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                  {!products.length && <div className="panel p-8 text-center text-sm text-neutral-500">This store has not published any active products yet.</div>}
                 </section>
 
-                <aside className="panel space-y-4 p-5 lg:sticky lg:top-24">
-                  <div className="flex items-center justify-between"><h3 className="text-lg font-bold">Your cart</h3><span className="text-xs text-neutral-500">{cartLines.length} items</span></div>
-                  {cartLines.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 border-b border-neutral-800 pb-3 text-sm"><div className="min-w-0"><p className="truncate font-medium">{item.name}</p><p className="text-xs text-neutral-500">{item.quantity} × {money(item.default_selling_price, store.default_currency)}</p></div><div className="text-right"><p>{money(item.lineTotal, store.default_currency)}</p><button className="text-xs text-red-400" onClick={() => setQuantity(item.id, 0)}>Remove</button></div></div>)}
-                  <div className="flex justify-between border-t border-neutral-800 pt-3 font-bold"><span>Total</span><span className="text-saffron">{money(total, store.default_currency)}</span></div>
-                  <form onSubmit={placeOrder} className="space-y-3">
-                    <p className="text-xs text-neutral-400">Pay directly to one of the store’s receiving accounts, then attach your transaction screenshot. The order stays pending until the store verifies it.</p>
-                    <label className="block"><span className="field-label">Store bank / wallet account *</span><select className="field" required value={paymentAccountId} onChange={(e) => setPaymentAccountId(e.target.value)}><option value="">Choose account…</option>{(store?.payment_accounts || []).map((account) => <option key={account.id} value={account.id}>{account.label} · {label(account.provider)}</option>)}</select></label>
-                    {(store?.payment_accounts || []).filter((a) => a.id === paymentAccountId).map((account) => <div key={account.id} className="rounded-xl border border-neutral-800 bg-neutral-950 p-3 text-xs"><p className="font-semibold text-white">{account.account_title}</p><p className="mt-1 break-all text-saffron">{account.account_number}</p>{account.instructions && <p className="mt-2 text-neutral-400">{account.instructions}</p>}</div>)}
-                    {!store?.payment_accounts?.length && <p className="rounded-lg border border-amber-900 bg-amber-950/30 p-3 text-xs text-amber-200">This store has not added a receiving account yet, so checkout is unavailable.</p>}
-                    <label className="block"><span className="field-label">Payment screenshot *</span><input className="block w-full text-xs text-neutral-300 file:mr-3 file:rounded-lg file:border file:border-neutral-700 file:bg-neutral-900 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-saffron" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadProof(file); }} /></label>
-                    {proofName && <p className="text-xs text-emerald-300">Uploaded: {proofName}</p>}
-                    <button className="btn w-full" disabled={busy || !cartLines.length || !paymentAccountId || !proofKey || !store?.payment_accounts?.length}>{busy ? 'Submitting…' : 'Place order'}</button>
+                <section className="space-y-5">
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[.2em] text-saffron">Find your next favourite</p>
+                      <h2 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">Explore businesses</h2>
+                      <p className="mt-1 text-sm text-neutral-500">Search by store name, city, or what you need.</p>
+                    </div>
+                    <span className="text-xs text-neutral-500">{visibleStores.length} {visibleStores.length === 1 ? 'store' : 'stores'} shown</span>
+                  </div>
+
+                  <form onSubmit={searchStores} className="customer-search-wrap flex flex-col gap-2 rounded-2xl border border-neutral-800 bg-[#101010] p-2 sm:flex-row">
+                    <label className="flex min-w-0 flex-1 items-center gap-3 px-3">
+                      <span aria-hidden="true" className="text-xl text-neutral-500">⌕</span>
+                      <input
+                        className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-white outline-none placeholder:text-neutral-600"
+                        placeholder="Search stores, cities and descriptions…"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        aria-label="Search public stores"
+                      />
+                      {query && <button type="button" className="px-1 text-sm text-neutral-500 hover:text-white" onClick={() => setQuery('')} aria-label="Clear search">×</button>}
+                    </label>
+                    <button type="submit" className="btn min-w-28" disabled={busy}>{busy ? 'Searching…' : 'Search stores'}</button>
+                  </form>
+
+                  {storeTypes.length > 0 && (
+                    <div className="flex flex-wrap gap-2" aria-label="Filter by business type">
+                      <button type="button" className={storeType === 'ALL' ? 'customer-filter customer-filter-active' : 'customer-filter'} onClick={() => setStoreType('ALL')}>All stores</button>
+                      {storeTypes.map((type) => (
+                        <button key={type} type="button" className={storeType === type ? 'customer-filter customer-filter-active' : 'customer-filter'} onClick={() => setStoreType(type)}>{label(type)}</button>
+                      ))}
+                    </div>
+                  )}
+
+                  {visibleStores.length ? (
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                      {visibleStores.map((item) => (
+                        <article key={item.id} className="customer-store-card flex min-w-0 flex-col rounded-2xl border border-neutral-800 bg-[#101010] p-5">
+                          <div className="flex items-start gap-3">
+                            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-saffron/20 bg-[#251a0b] text-lg font-black text-saffron">
+                              {item.display_name?.[0]?.toUpperCase() || 'K'}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <h3 className="truncate text-base font-bold text-white">{item.display_name}</h3>
+                              <p className="mt-1 text-[10px] font-bold uppercase tracking-[.14em] text-saffron">{label(item.business_type)}</p>
+                            </div>
+                            <span className="shrink-0 rounded-lg border border-neutral-800 bg-[#090909] px-2 py-1 text-[10px] font-semibold text-neutral-400">
+                              {item.product_count || 0} listings
+                            </span>
+                          </div>
+                          <p className="mt-4 min-h-[3.5rem] text-sm leading-6 text-neutral-400">
+                            {item.public_description || 'Open this storefront to explore its available products and details.'}
+                          </p>
+                          <div className="mt-4 flex items-center justify-between gap-3 border-t border-neutral-800 pt-3 text-xs text-neutral-500">
+                            <span className="truncate">{item.public_city || 'Pakistan'}</span>
+                            <span className="shrink-0">Joined {date(item.created_at)}</span>
+                          </div>
+                          <button type="button" className="customer-open-store mt-4 flex w-full items-center justify-between rounded-xl border border-neutral-700 bg-[#171717] px-4 py-3 text-sm font-bold text-white" onClick={() => openStore(item)} disabled={busy}>
+                            <span>{busy ? 'Opening…' : 'Visit storefront'}</span>
+                            <span aria-hidden="true" className="text-saffron transition-transform duration-200 group-hover:translate-x-1">→</span>
+                          </button>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-neutral-800 bg-[#101010] px-6 py-12 text-center">
+                      <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-neutral-800 bg-[#080808] text-xl text-neutral-500">⌕</span>
+                      <p className="mt-4 font-bold text-white">No stores in this view</p>
+                      <p className="mt-1 text-sm text-neutral-500">Try a different search or select another business type.</p>
+                      <button type="button" className="mt-4 text-xs font-bold text-saffron hover:underline" onClick={() => { setStoreType('ALL'); setQuery(''); searchStores(); }}>Clear filters</button>
+                    </div>
+                  )}
+                </section>
+
+                {(dashboard.recently_registered || []).length > 0 && (
+                  <section className="rounded-2xl border border-neutral-800 bg-[#101010] p-5 sm:p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[.2em] text-saffron">Fresh on Karobar</p>
+                        <h2 className="mt-1 text-lg font-extrabold">Recently joined</h2>
+                      </div>
+                      <span className="text-xs text-neutral-500">{dashboard.recently_registered.length} new</span>
+                    </div>
+                    <div className="mt-4 divide-y divide-neutral-800">
+                      {dashboard.recently_registered.slice(0, 4).map((item) => (
+                        <button key={item.id} type="button" onClick={() => openStore(item)} disabled={busy} className="customer-recent-row flex w-full items-center gap-3 py-3 text-left">
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-neutral-800 bg-[#080808] text-sm font-bold text-saffron">{item.display_name?.[0]?.toUpperCase() || 'K'}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-semibold text-white">{item.display_name}</span>
+                            <span className="mt-0.5 block truncate text-xs text-neutral-500">{item.public_city || 'Pakistan'} · {label(item.business_type)}</span>
+                          </span>
+                          <span className="shrink-0 text-xs text-neutral-500">{date(item.created_at)}</span>
+                          <span className="text-saffron">→</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            ) : (
+              <div className="customer-rise grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_370px]">
+                <section className="min-w-0 space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button type="button" className="inline-flex items-center gap-2 text-sm font-semibold text-neutral-400 transition hover:text-saffron" onClick={() => { setStore(null); setTab('discover'); }}>
+                      <span aria-hidden="true">←</span> Back to discovery
+                    </button>
+                    <span className="rounded-full border border-emerald-900/70 bg-emerald-950/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[.15em] text-emerald-300">Public storefront</span>
+                  </div>
+
+                  <section className="overflow-hidden rounded-3xl border border-neutral-800 bg-[#101010]">
+                    <div className="h-1 w-full bg-saffron" />
+                    <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-start sm:p-7">
+                      <div className="grid h-20 w-20 shrink-0 place-items-center rounded-2xl border border-saffron/25 bg-[#251a0b] text-3xl font-black text-saffron sm:h-24 sm:w-24">
+                        {store?.display_name?.[0]?.toUpperCase() || 'K'}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] font-bold uppercase tracking-[.2em] text-saffron">{label(store?.business_type)} · Store profile</p>
+                        <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">{store?.display_name}</h1>
+                        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+                          <span className="rounded-lg border border-neutral-800 bg-[#080808] px-2.5 py-1.5">{store?.public_profile?.public_city || 'Pakistan'}</span>
+                          <span className="rounded-lg border border-neutral-800 bg-[#080808] px-2.5 py-1.5">{products.length} products</span>
+                          {supportEnabled && <span className="rounded-lg border border-emerald-900/60 bg-emerald-950/20 px-2.5 py-1.5 text-emerald-300">Support available</span>}
+                        </div>
+                        {store?.public_profile?.public_description && <p className="mt-4 max-w-3xl text-sm leading-6 text-neutral-400">{store.public_profile.public_description}</p>}
+                        <div className="mt-4 flex flex-wrap items-center gap-3">
+                          {store?.public_profile?.public_website && <a className="text-xs font-bold text-saffron transition hover:text-white" href={store.public_profile.public_website} target="_blank" rel="noreferrer">Visit website ↗</a>}
+                          {supportEnabled && <button type="button" className="rounded-lg border border-neutral-700 bg-[#171717] px-3 py-2 text-xs font-bold text-white transition hover:border-saffron/50 hover:text-saffron" onClick={() => setTab('support')}>Ask the store ↗</button>}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="space-y-4">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[.2em] text-saffron">Browse catalogue</p>
+                        <h2 className="mt-1 text-xl font-extrabold sm:text-2xl">Available products</h2>
+                      </div>
+                      <span className="text-xs text-neutral-500">{products.length} listed</span>
+                    </div>
+
+                    {products.length ? (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {products.map((product) => (
+                          <article key={product.id} className="customer-product-card overflow-hidden rounded-2xl border border-neutral-800 bg-[#101010]">
+                            <div className="customer-product-image-wrap relative flex h-48 items-center justify-center overflow-hidden bg-[#090909]">
+                              {imageUrls[product.id] ? (
+                                <img src={imageUrls[product.id]} alt={product.name} className="customer-product-image h-full w-full object-contain p-4" loading="lazy" />
+                              ) : (
+                                <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-neutral-700">
+                                  <span className="text-4xl">◇</span>
+                                  <span className="text-[9px] font-bold uppercase tracking-[.2em]">Product image</span>
+                                </div>
+                              )}
+                              <span className="absolute left-3 top-3 rounded-lg border border-neutral-700/80 bg-black/75 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-300">{product.category_name || 'Product'}</span>
+                              {cart[product.id] > 0 && <span className="absolute right-3 top-3 rounded-lg bg-saffron px-2 py-1 text-[10px] font-extrabold text-black">{cart[product.id]} in cart</span>}
+                            </div>
+                            <div className="p-4">
+                              <h3 className="truncate text-base font-bold text-white">{product.name}</h3>
+                              <p className="mt-1 min-h-10 text-xs leading-5 text-neutral-500">{product.description || product.sku || 'Available from this store.'}</p>
+                              <div className="mt-3 flex items-end justify-between gap-3 border-t border-neutral-800 pt-3">
+                                <div className="min-w-0">
+                                  <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">Price</p>
+                                  <p className="mt-0.5 truncate text-lg font-extrabold text-saffron">{money(product.default_selling_price, store.default_currency)}</p>
+                                </div>
+                                <p className="shrink-0 text-right text-[10px] font-medium text-neutral-500">
+                                  {product.track_inventory ? product.current_stock + ' ' + product.unit_code + ' available' : product.unit_code}
+                                </p>
+                              </div>
+                              <div className="mt-4 flex items-center gap-2">
+                                <div className="customer-stepper flex h-10 items-center rounded-xl border border-neutral-800 bg-[#080808]">
+                                  <button type="button" className="grid h-9 w-9 place-items-center text-base text-neutral-400 transition hover:text-saffron disabled:opacity-30" onClick={() => setQuantity(product.id, Math.max(0, (cart[product.id] || 0) - 1))} disabled={!cart[product.id]} aria-label={'Decrease ' + product.name + ' quantity'}>−</button>
+                                  <input aria-label={'Quantity for ' + product.name} type="number" min="0" max="9999" step={product.decimal_places > 0 ? 'any' : '1'} className="w-12 bg-transparent text-center text-sm font-bold text-white outline-none" value={cart[product.id] || ''} onChange={(e) => setQuantity(product.id, e.target.value)} placeholder="0" />
+                                  <button type="button" className="grid h-9 w-9 place-items-center text-base text-neutral-400 transition hover:text-saffron" onClick={() => setQuantity(product.id, (cart[product.id] || 0) + 1)} aria-label={'Increase ' + product.name + ' quantity'}>+</button>
+                                </div>
+                                <button type="button" className="btn flex-1" onClick={() => setQuantity(product.id, Math.max(1, cart[product.id] || 1))}>Add to cart</button>
+                              </div>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-dashed border-neutral-800 bg-[#101010] px-6 py-12 text-center">
+                        <span className="text-3xl text-neutral-600">◇</span>
+                        <p className="mt-3 font-bold">Nothing listed just yet</p>
+                        <p className="mt-1 text-sm text-neutral-500">This storefront has not published any active products.</p>
+                      </div>
+                    )}
+                  </section>
+                </section>
+
+                <aside className="customer-cart-panel rounded-2xl border border-neutral-800 bg-[#101010] p-5 xl:sticky xl:top-24">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[.2em] text-saffron">Checkout</p>
+                      <h2 className="mt-1 text-xl font-extrabold">Your cart</h2>
+                    </div>
+                    <span className="rounded-full border border-neutral-800 bg-[#080808] px-3 py-1 text-xs font-bold text-neutral-300">{cartLines.reduce((sum, item) => sum + item.quantity, 0)} qty</span>
+                  </div>
+
+                  {cartLines.length ? (
+                    <div className="mt-5 space-y-3">
+                      {cartLines.map((item) => (
+                        <div key={item.id} className="flex items-start gap-3 border-b border-neutral-800 pb-3">
+                          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-800 bg-[#080808] text-sm font-bold text-saffron">{item.name?.[0]?.toUpperCase() || 'P'}</div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-white">{item.name}</p>
+                            <p className="mt-0.5 text-xs text-neutral-500">{item.quantity} × {money(item.default_selling_price, store.default_currency)}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-sm font-bold text-white">{money(item.lineTotal, store.default_currency)}</p>
+                            <button type="button" className="mt-1 text-[10px] font-semibold text-red-400 transition hover:text-red-300" onClick={() => setQuantity(item.id, 0)}>Remove</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-5 rounded-xl border border-dashed border-neutral-800 bg-[#080808] px-4 py-6 text-center">
+                      <span className="text-2xl text-neutral-600">＋</span>
+                      <p className="mt-2 text-sm font-semibold text-neutral-300">Your cart is empty</p>
+                      <p className="mt-1 text-xs leading-5 text-neutral-500">Add a product to begin checkout.</p>
+                    </div>
+                  )}
+
+                  <div className="mt-4 flex items-center justify-between border-t border-neutral-800 pt-4">
+                    <span className="text-sm font-semibold text-neutral-400">Order total</span>
+                    <strong className="text-xl font-extrabold text-saffron">{money(total, store.default_currency)}</strong>
+                  </div>
+
+                  <form onSubmit={placeOrder} className="mt-5 space-y-4">
+                    <div className="flex items-center gap-2">
+                      <span className="grid h-6 w-6 place-items-center rounded-full bg-saffron text-[10px] font-black text-black">1</span>
+                      <span className="text-sm font-bold">Payment details</span>
+                    </div>
+                    <p className="text-xs leading-5 text-neutral-500">Send payment to the store’s account below, then attach the transaction screenshot. Your order remains pending until the store verifies it.</p>
+                    <label className="block">
+                      <span className="field-label">Receiving account *</span>
+                      <select className="field" required value={paymentAccountId} onChange={(e) => setPaymentAccountId(e.target.value)}>
+                        <option value="">Choose bank or wallet…</option>
+                        {(store?.payment_accounts || []).map((account) => <option key={account.id} value={account.id}>{account.label} · {label(account.provider)}</option>)}
+                      </select>
+                    </label>
+                    {(store?.payment_accounts || []).filter((account) => account.id === paymentAccountId).map((account) => (
+                      <div key={account.id} className="rounded-xl border border-neutral-800 bg-[#080808] p-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Account title</p>
+                        <p className="mt-1 text-sm font-semibold text-white">{account.account_title}</p>
+                        <p className="mt-2 break-all font-mono text-sm font-bold text-saffron">{account.account_number}</p>
+                        {account.instructions && <p className="mt-2 text-xs leading-5 text-neutral-500">{account.instructions}</p>}
+                      </div>
+                    ))}
+                    {!store?.payment_accounts?.length && <p className="rounded-xl border border-amber-900/70 bg-amber-950/25 p-3 text-xs leading-5 text-amber-200">This store has not configured a receiving account yet, so online checkout is unavailable.</p>}
+
+                    <div className="border-t border-neutral-800 pt-4">
+                      <div className="mb-3 flex items-center gap-2">
+                        <span className="grid h-6 w-6 place-items-center rounded-full bg-neutral-800 text-[10px] font-black text-white">2</span>
+                        <span className="text-sm font-bold">Upload payment proof</span>
+                      </div>
+                      <label className="customer-upload-field flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-neutral-700 bg-[#080808] px-4 py-5 text-center transition hover:border-saffron/60" >
+                        <span className="text-xl text-saffron">↑</span>
+                        <span className="mt-2 text-xs font-bold text-white">{proofName ? 'Replace screenshot' : 'Choose screenshot'}</span>
+                        <span className="mt-1 text-[10px] text-neutral-500">PNG, JPEG or WebP · up to 5 MB</span>
+                        <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadProof(file); e.target.value = ''; }} />
+                      </label>
+                      {proofName && <p className="mt-2 truncate text-xs font-medium text-emerald-300">Uploaded: {proofName}</p>}
+                    </div>
+
+                    <button className="btn w-full !py-3" disabled={busy || !cartLines.length || !paymentAccountId || !proofKey || !store?.payment_accounts?.length}>
+                      {busy ? 'Submitting…' : 'Place order'}
+                    </button>
+                    <p className="text-center text-[10px] leading-5 text-neutral-600">Your payment details are shared only with this store to process the order.</p>
                   </form>
                 </aside>
               </div>
