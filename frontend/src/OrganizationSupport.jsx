@@ -75,7 +75,7 @@ export default function OrganizationSupport({ token, businessId, business, role,
           const message = JSON.parse(event.data);
           if (message.type === 'support.ticket.created') {
             loadConversations().catch(() => {});
-            onNotice('New customer support request received.');
+            onNotice('A customer requested human support. Open the support queue to reply.');
           } else if (message.type === 'support.ticket.message') {
             loadConversations().catch(() => {});
             if (selected?.id === message.payload?.conversation_id) {
@@ -408,7 +408,7 @@ export default function OrganizationSupport({ token, businessId, business, role,
 
           <section className="panel flex min-h-[600px] flex-col overflow-hidden">
             {!selected ? (
-              <div className="flex flex-1 flex-col items-center justify-center p-8 text-center"><span className="text-4xl text-neutral-700">✉</span><h2 className="mt-4 font-bold">Select a conversation</h2><p className="mt-1 max-w-sm text-sm text-neutral-500">Human requests appear here only after a customer accepts the assistant’s handoff prompt.</p></div>
+              <div className="flex flex-1 flex-col items-center justify-center p-8 text-center"><span className="text-4xl text-neutral-700">✉</span><h2 className="mt-4 font-bold">Select a conversation</h2><p className="mt-1 max-w-sm text-sm text-neutral-500">Customer requests appear here after someone chooses “Talk to a person” or accepts the assistant’s handoff prompt.</p></div>
             ) : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 p-4">
