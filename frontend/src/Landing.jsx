@@ -298,10 +298,10 @@ function FeatureCards() {
       </div>
       <div className="karobar-feature-stage" role="group" aria-roledescription="carousel" aria-label="Karobar platform features" tabIndex={0} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={()=>{pointerStart.current=null;}}>
         {FEATURES.map((feature,index) => {
-          const offset=index-active, distance=Math.abs(offset), scale=distance===0?1:distance===1?.88:.77;
+          const offset=index-active, distance=Math.abs(offset), scale=distance === 0 ? 1 : distance === 1 ? .88 : .77;
           return (
             <article key={feature.number} className={'karobar-feature-card '+(index===active?'is-active':'')} aria-hidden={index!==active} onClick={()=>{if(index!==active)select(index);}}
-              style={{transform:'translate3d(calc(-50% + '+(offset*94)+'%), '+(Math.min(distance,2)*12)+'px, '+(-distance*105)+'px) rotateY('+(-offset*13)+'deg) scale('+scale+')',opacity:distance>2?0:(distance===2?.38:distance===1?.86:1),zIndex:20-distance,pointerEvents:distance>1?'none':'auto'}}>
+              style={{transform:'translate3d(calc(-50% + '+(offset*80)+'%), '+(Math.min(distance,2)*12)+'px, '+(-distance*105)+'px) rotateY('+(-offset*13)+'deg) scale('+scale+')',opacity:distance>2?0:(distance===2?.38:distance===1?.86:1),zIndex:20-distance,pointerEvents:distance>1?'none':'auto'}}>
               <div className="karobar-feature-visual"><FeatureVisual type={feature.visual} /></div>
               <div className="karobar-feature-copy">
                 <div className="karobar-feature-meta"><span>{feature.number} / 08</span><b>{feature.tag}</b></div>
@@ -443,7 +443,7 @@ function SupportPreview() {
 }
 
 export default function Landing({ signedIn }) {
-    const registerHref = signedIn ? '#dashboard' : '#signup';
+      const registerHref = signedIn ? '#dashboard' : '#signup';
 
   return (
     <div id="top">
@@ -693,7 +693,7 @@ export default function Landing({ signedIn }) {
             </p>
             <div className="mt-8 flex flex-wrap justify-center gap-3">
               <a className="btn" href={registerHref}>Get started</a>
-              <a className="btn-secondary" href="#owners">Explore businesses</a>
+              <a className="btn-secondary" href="#owners">Explore platform</a>
             </div>
           </div>
         </Section>
