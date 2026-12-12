@@ -1,314 +1,541 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 
-/* ── CONFIG: set these to your real public (no-login) endpoints ── */
-const PRODUCTS_ROUTE = 'public/products';
 const BUSINESSES_ROUTE = 'public/organizations';
-const DISCOVER_HREF = '#discover';      // change to your marketplace route when it exists
-const BUSINESSES_HREF = '#businesses';  // change to your business directory route
+const BUSINESSES_HREF = '#businesses';
 
-const pick = (o, keys) => keys.map((k) => o?.[k]).find((v) => v != null && v !== '');
-const list = (r) => (Array.isArray(r) ? r : r?.products || r?.organizations || r?.items || r?.data || []);
-const normProduct = (p) => ({
-  id: pick(p, ['id', '_id']), name: pick(p, ['name', 'title']),
-  price: pick(p, ['price', 'amount']), image: pick(p, ['image', 'image_url', 'photo']),
-  store: pick(p, ['organization_name', 'store_name', 'business_name', 'organization']),
-  category: pick(p, ['category_name', 'category']),
+const pick = (object, keys) => keys.map((key) => object?.[key]).find((value) => value != null && value !== '');
+
+const getBusinessRows = (response) => {
+  if (Array.isArray(response)) return response;
+  return [
+    response?.organizations,
+    response?.data?.organizations,
+    response?.businesses,
+    response?.items,
+    response?.data,
+  ].find(Array.isArray) || [];
+};
+
+const normalizeBusiness = (business) => ({
+  id: pick(business, ['id', '_id']),
+  name: pick(business, ['name', 'organization_name', 'store_name', 'business_name']),
+  image: pick(business, ['logo_url', 'logo', 'image_url', 'image']),
+  about: pick(business, ['description', 'about', 'bio']),
+  category: pick(business, ['category', 'industry', 'category_name']),
 });
-const normOrg = (o) => ({
-  id: pick(o, ['id', '_id']), name: pick(o, ['name', 'organization_name', 'store_name']),
-  image: pick(o, ['logo', 'logo_url', 'image', 'image_url']),
-  about: pick(o, ['description', 'about', 'bio']), category: pick(o, ['category', 'industry', 'category_name']),
-});
 
-// Clearly labelled sample content, shown ONLY when the API is unreachable. No prices.
-const SAMPLE_PRODUCTS = ['Product name', 'Product name', 'Product name', 'Product name', 'Product name'].map((name, i) => ({ id: i, name, store: 'Store name', category: 'Category' }));
-const SAMPLE_ORGS = ['Business name', 'Business name', 'Business name'].map((name, i) => ({ id: i, name, about: 'Registered businesses appear here with their own store.', category: 'Category' }));
+const SAMPLE_BUSINESSES = [
+  { id: 'sample-1', name: 'FreshMart', category: 'Groceries', about: 'Everyday essentials from a local independent store.' },
+  { id: 'sample-2', name: 'Urban Threads', category: 'Fashion', about: 'A business profile with its own independent storefront.' },
+  { id: 'sample-3', name: 'Home & Living', category: 'Home goods', about: 'Discover products and services from registered businesses.' },
+  { id: 'sample-4', name: 'Daily Needs', category: 'Retail', about: 'A local business ready to connect with new customers.' },
+];
 
-function useData(route, norm, sample) {
+function useBusinesses() {
   const [state, setState] = useState({ items: [], live: false, loading: true });
+
   useEffect(() => {
-    let on = true;
-    api(route)
-      .then((r) => { const items = list(r).map(norm).filter((x) => x.name); if (on) setState(items.length ? { items, live: true, loading: false } : { items: sample, live: false, loading: false }); })
-      .catch(() => on && setState({ items: sample, live: false, loading: false }));
-    return () => { on = false; };
-  }, [route]);
+    let active = true;
+
+    api(BUSINESSES_ROUTE)
+      .then((response) => {
+        const items = getBusinessRows(response).map(normalizeBusiness).filter((business) => business.name);
+        if (active) {
+          setState(items.length
+            ? { items, live: true, loading: false }
+            : { items: SAMPLE_BUSINESSES, live: false, loading: false });
+        }
+      })
+      .catch(() => {
+        if (active) setState({ items: SAMPLE_BUSINESSES, live: false, loading: false });
+      });
+
+    return () => { active = false; };
+  }, []);
+
   return state;
 }
 
 function Reveal({ children, className = '', delay = 0 }) {
   const ref = useRef(null);
   const [seen, setSeen] = useState(false);
+
   useEffect(() => {
-    const io = new IntersectionObserver(([e]) => e.isIntersecting && (setSeen(true), io.disconnect()), { threshold: 0.12 });
-    ref.current && io.observe(ref.current);
-    return () => io.disconnect();
+    const element = ref.current;
+    if (!element || !('IntersectionObserver' in window)) {
+      setSeen(true);
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setSeen(true);
+        observer.disconnect();
+      }
+    }, { threshold: 0.12 });
+
+    observer.observe(element);
+    return () => observer.disconnect();
   }, []);
-  return <div ref={ref} style={{ transitionDelay: `${delay}ms` }} className={`motion-safe:transition-all motion-safe:duration-700 ${seen ? 'opacity-100' : 'translate-y-4 opacity-0'} ${className}`}>{children}</div>;
+
+  return (
+    <div
+      ref={ref}
+      style={{ transitionDelay: delay + 'ms' }}
+      className={'motion-safe:transition-all motion-safe:duration-700 ' + (seen ? 'translate-y-0 opacity-100 ' : 'translate-y-4 opacity-0 ') + className}
+    >
+      {children}
+    </div>
+  );
 }
 
-const Img = ({ src, name, className = '' }) => {
-  const [bad, setBad] = useState(false);
-  return src && !bad
-    ? <img src={src} alt={name} loading="lazy" onError={() => setBad(true)} className={`object-cover ${className}`} />
-    : <div className={`flex items-center justify-center bg-neutral-900 text-3xl font-bold text-neutral-600 ${className}`} aria-hidden>{(name || '?')[0]}</div>;
-};
+function BusinessMark({ name, image, className = '' }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const initials = (name || 'K').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 
-const Heading = ({ title, text, center }) => (
-  <div className={`mb-10 max-w-2xl ${center ? 'mx-auto text-center' : ''}`}>
-    <h2 className="text-3xl font-extrabold tracking-tight md:text-5xl">{title}</h2>
-    {text && <p className="mt-4 text-neutral-400">{text}</p>}
-  </div>
+  if (image && !imageFailed) {
+    return (
+      <img
+        src={image}
+        alt={name || 'Business'}
+        loading="lazy"
+        onError={() => setImageFailed(true)}
+        className={'object-cover ' + className}
+      />
+    );
+  }
+
+  return (
+    <div className={'flex items-center justify-center bg-[#20180d] font-extrabold text-saffron ' + className} aria-hidden="true">
+      {initials || 'K'}
+    </div>
+  );
+}
+
+function Heading({ eyebrow, title, text, center = false }) {
+  return (
+    <div className={'mb-8 max-w-2xl ' + (center ? 'mx-auto text-center' : '')}>
+      {eyebrow && <p className="mb-3 text-xs font-bold uppercase tracking-[.22em] text-saffron">{eyebrow}</p>}
+      <h2 className="text-3xl font-extrabold tracking-tight md:text-5xl">{title}</h2>
+      {text && <p className="mt-4 max-w-xl text-sm leading-7 text-neutral-400 md:text-base">{text}</p>}
+    </div>
+  );
+}
+
+const Section = ({ id, children, className = '' }) => (
+  <section id={id} className={'scroll-mt-24 py-14 md:py-20 ' + className}>
+    <Reveal>{children}</Reveal>
+  </section>
 );
 
-const Section = ({ id, children, className = '' }) => <section id={id} className={`scroll-mt-20 py-16 md:py-24 ${className}`}><Reveal>{children}</Reveal></section>;
-
-/* ── Navigation ── */
 function Nav({ signedIn }) {
   const [solid, setSolid] = useState(false);
   const [open, setOpen] = useState(false);
-  const [prog, setProg] = useState(0);
-  const [cur, setCur] = useState('');
+  const [progress, setProgress] = useState(0);
+  const [current, setCurrent] = useState('');
+
   useEffect(() => {
-    const f = () => {
-      setSolid(scrollY > 12);
-      const h = document.documentElement.scrollHeight - innerHeight;
-      setProg(h > 0 ? scrollY / h : 0);
-      setCur(['faq', 'how', 'businesses', 'discover'].find((id) => document.getElementById(id)?.getBoundingClientRect().top < 140) || '');
+    const update = () => {
+      setSolid(window.scrollY > 12);
+      const height = document.documentElement.scrollHeight - window.innerHeight;
+      setProgress(height > 0 ? window.scrollY / height : 0);
+      setCurrent(['faq', 'how', 'owners', 'businesses'].find((id) => (
+        document.getElementById(id)?.getBoundingClientRect().top < 140
+      )) || '');
     };
-    f(); addEventListener('scroll', f, { passive: true });
-    return () => removeEventListener('scroll', f);
+
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
   }, []);
-  const links = [['Home', '#top'], ['Discover', '#discover'], ['Businesses', '#businesses'], ['How It Works', '#how'], ['FAQs', '#faq']];
+
+  const links = [
+    ['Home', '#top'],
+    ['Businesses', '#businesses'],
+    ['For Businesses', '#owners'],
+    ['How It Works', '#how'],
+    ['FAQs', '#faq'],
+  ];
+
   return (
-    <header className={`fixed inset-x-0 top-0 z-50 transition ${solid || open ? 'border-b border-neutral-800 bg-black/90 backdrop-blur' : 'border-b border-transparent'}`}>
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-        <a href="#top" className="text-xl font-extrabold">Karobar<span className="text-saffron">.</span></a>
-        <nav className="hidden items-center gap-7 text-sm text-neutral-300 md:flex">
-          {links.map(([l, h]) => <a key={l} href={h} className={`transition hover:text-white ${h === '#' + cur ? 'text-white' : ''}`}>{l}</a>)}
+    <header className={'fixed inset-x-0 top-0 z-50 border-b transition-colors duration-300 ' + (solid || open ? 'border-neutral-800 bg-black/95 backdrop-blur' : 'border-transparent bg-black/50')}>
+      <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 md:px-6">
+        <a href="#top" className="text-xl font-extrabold tracking-tight">Karobar<span className="text-saffron">.</span></a>
+
+        <nav className="hidden items-center gap-7 text-sm text-neutral-400 md:flex" aria-label="Main navigation">
+          {links.map(([label, href]) => (
+            <a key={label} href={href} className={'transition-colors hover:text-white ' + (href === '#' + current ? 'text-white' : '')}>
+              {label}
+            </a>
+          ))}
         </nav>
-        <div className="hidden items-center gap-3 md:flex">
-          {!signedIn && <a href="#login" className="text-sm text-neutral-300 hover:text-white">Login</a>}
-          <a className="btn !py-2 text-sm" href={signedIn ? '#dashboard' : '#signup'}>{signedIn ? 'Open dashboard' : 'Get Started'}</a>
+
+        <div className="hidden items-center gap-4 md:flex">
+          {!signedIn && <a href="#login" className="text-sm text-neutral-400 transition hover:text-white">Login</a>}
+          <a className="btn !px-4 !py-2 text-sm" href={signedIn ? '#dashboard' : '#signup'}>
+            {signedIn ? 'Open dashboard' : 'Get started'}
+          </a>
         </div>
-        <button className="md:hidden" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Close' : 'Menu'}</button>
+
+        <button
+          type="button"
+          className="rounded-lg border border-neutral-800 px-3 py-2 text-sm md:hidden"
+          aria-label="Toggle navigation"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? 'Close' : 'Menu'}
+        </button>
       </div>
-      <div className="absolute inset-x-0 bottom-0 h-px origin-left bg-saffron" style={{ transform: `scaleX(${prog})` }} />
+
+      <div className="absolute inset-x-0 bottom-0 h-px origin-left bg-saffron" style={{ transform: 'scaleX(' + progress + ')' }} />
+
       {open && (
-        <div className="flex flex-col gap-4 px-6 pb-6 md:hidden" onClick={() => setOpen(false)}>
-          {links.map(([l, h]) => <a key={l} href={h}>{l}</a>)}
-          {!signedIn && <a href="#login">Login</a>}
-          <a className="btn" href={signedIn ? '#dashboard' : '#signup'}>{signedIn ? 'Open dashboard' : 'Get Started'}</a>
-        </div>
+        <nav className="flex flex-col gap-4 border-t border-neutral-900 bg-black px-5 py-5 md:hidden" aria-label="Mobile navigation">
+          {links.map(([label, href]) => (
+            <a key={label} href={href} onClick={() => setOpen(false)} className="text-sm text-neutral-300 hover:text-white">
+              {label}
+            </a>
+          ))}
+          {!signedIn && <a href="#login" onClick={() => setOpen(false)} className="text-sm text-neutral-300">Login</a>}
+          <a className="btn" href={signedIn ? '#dashboard' : '#signup'} onClick={() => setOpen(false)}>
+            {signedIn ? 'Open dashboard' : 'Get started'}
+          </a>
+        </nav>
       )}
     </header>
   );
 }
 
-/* ── Product card + carousel ── */
-const Price = ({ v }) => (v == null ? null : <span className="font-bold text-saffron">{typeof v === 'number' || /^\d/.test(v) ? `Rs ${Number(v).toLocaleString()}` : v}</span>);
+/* Mouse-drag rail with native touch scrolling and keyboard/arrow controls. */
+function DragRail({ children, label }) {
+  const railRef = useRef(null);
+  const dragRef = useRef({ active: false, startX: 0, startLeft: 0, moved: false });
+  const suppressClickRef = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const [progress, setProgress] = useState(0);
 
-function ProductCard({ p, live }) {
+  const moveByCard = (direction) => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const firstCard = rail.firstElementChild;
+    const distance = firstCard ? firstCard.getBoundingClientRect().width + 16 : rail.clientWidth * 0.8;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    rail.scrollBy({ left: direction * distance, behavior: reduceMotion ? 'auto' : 'smooth' });
+  };
+
+  useEffect(() => {
+    const move = (event) => {
+      const drag = dragRef.current;
+      if (!drag.active || !railRef.current) return;
+
+      const delta = event.clientX - drag.startX;
+      if (Math.abs(delta) > 5) drag.moved = true;
+      if (drag.moved) {
+        railRef.current.scrollLeft = drag.startLeft - delta;
+        event.preventDefault();
+      }
+    };
+
+    const finish = () => {
+      const drag = dragRef.current;
+      if (!drag.active) return;
+      drag.active = false;
+      setDragging(false);
+
+      if (drag.moved) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => { suppressClickRef.current = false; }, 120);
+      }
+      drag.moved = false;
+    };
+
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', finish);
+    return () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', finish);
+    };
+  }, []);
+
+  const startDrag = (event) => {
+    if (event.button !== 0) return;
+    const rail = railRef.current;
+    if (!rail) return;
+
+    dragRef.current = {
+      active: true,
+      startX: event.clientX,
+      startLeft: rail.scrollLeft,
+      moved: false,
+    };
+    setDragging(true);
+  };
+
+  const handleScroll = () => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const max = rail.scrollWidth - rail.clientWidth;
+    setProgress(max > 0 ? rail.scrollLeft / max : 0);
+  };
+
+  const handleClickCapture = (event) => {
+    if (!suppressClickRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressClickRef.current = false;
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      moveByCard(1);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      moveByCard(-1);
+    }
+  };
+
   return (
-    <article className="group w-64 shrink-0 snap-start overflow-hidden rounded-2xl border border-neutral-800 bg-[#101010] transition duration-300 hover:-translate-y-1 hover:border-neutral-600 hover:shadow-xl hover:shadow-black/50 sm:w-72">
-      <div className="overflow-hidden"><Img src={p.image} name={p.name} className="aspect-[4/3] w-full transition duration-500 group-hover:scale-105" /></div>
-      <div className="p-4">
-        <p className="text-xs text-neutral-500">{p.category}</p>
-        <h3 className="mt-1 truncate font-semibold">{p.name}</h3>
-        <div className="mt-3 flex items-center justify-between text-sm">
-          <span className="truncate text-neutral-400">{p.store}</span>
-          {live ? <Price v={p.price} /> : <span className="text-xs text-neutral-600">Sample</span>}
+    <div className="min-w-0">
+      <div
+        ref={railRef}
+        role="region"
+        aria-roledescription="carousel"
+        aria-label={label}
+        tabIndex={0}
+        onMouseDown={startDrag}
+        onClickCapture={handleClickCapture}
+        onKeyDown={handleKeyDown}
+        onScroll={handleScroll}
+        className={'drag-rail no-scrollbar flex gap-4 overflow-x-auto pb-3 outline-none focus-visible:ring-1 focus-visible:ring-saffron/50 ' + (dragging ? 'is-dragging' : '')}
+      >
+        {children}
+      </div>
+
+      <div className="mt-3 flex items-center justify-between gap-4">
+        <p className="text-[11px] text-neutral-600">Drag to explore <span className="text-neutral-500">·</span> Swipe on touchscreens</p>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" className="btn-secondary !h-9 !w-9 !p-0 text-lg" aria-label={'Scroll ' + label + ' left'} onClick={() => moveByCard(-1)}>‹</button>
+          <button type="button" className="btn-secondary !h-9 !w-9 !p-0 text-lg" aria-label={'Scroll ' + label + ' right'} onClick={() => moveByCard(1)}>›</button>
         </div>
+      </div>
+      <div className="mt-3 h-px overflow-hidden rounded-full bg-neutral-900">
+        <div className="h-full bg-saffron transition-[width] duration-150" style={{ width: (progress * 100) + '%' }} />
+      </div>
+    </div>
+  );
+}
+
+function HeroVisual({ businesses, live, loading }) {
+  const featured = businesses[0] || SAMPLE_BUSINESSES[0];
+  const supporting = businesses.slice(1, 3);
+
+  return (
+    <div className="relative mx-auto w-full max-w-xl">
+      <div className="absolute -left-4 top-12 hidden h-24 w-24 rounded-2xl border border-neutral-800 md:block" />
+      <div className="absolute -bottom-4 right-8 hidden h-20 w-20 rounded-full border border-neutral-800 md:block" />
+
+      <div className="panel relative overflow-hidden p-5 shadow-2xl shadow-black/50 sm:p-7">
+        <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[.22em] text-neutral-500">Karobar directory</p>
+            <p className="mt-1 text-sm font-semibold text-white">Independent businesses</p>
+          </div>
+          <span className="rounded-full border border-neutral-800 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+            {loading ? 'Loading' : live ? 'Live directory' : 'Preview'}
+          </span>
+        </div>
+
+        <div className="mt-6 rounded-2xl border border-neutral-800 bg-[#090909] p-4 sm:p-5">
+          <div className="flex items-center gap-4">
+            <BusinessMark name={featured.name} image={featured.image} className="h-14 w-14 shrink-0 rounded-xl text-xl" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-bold uppercase tracking-[.18em] text-saffron">Featured business</p>
+              <h3 className="mt-1 truncate text-lg font-bold">{featured.name}</h3>
+              <p className="mt-1 truncate text-xs text-neutral-500">{featured.category || 'Registered business'}</p>
+            </div>
+            <span className="text-xl text-saffron" aria-hidden="true">↗</span>
+          </div>
+          <p className="mt-5 line-clamp-2 text-sm leading-6 text-neutral-400">
+            {featured.about || 'A registered business with its own independent storefront on Karobar.'}
+          </p>
+          <div className="mt-5 flex items-center justify-between border-t border-neutral-800 pt-4 text-xs">
+            <span className="text-neutral-500">Business profile</span>
+            <span className="font-semibold text-saffron">Explore directory</span>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {supporting.length ? supporting.map((business, index) => (
+            <div key={business.id || business.name} className="flex min-w-0 items-center gap-3 rounded-xl border border-neutral-800 bg-[#0b0b0b] p-3">
+              <BusinessMark name={business.name} image={business.image} className="h-9 w-9 shrink-0 rounded-lg text-xs" />
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold">{business.name}</p>
+                <p className="mt-1 truncate text-[10px] text-neutral-600">{business.category || 'Business'}</p>
+              </div>
+            </div>
+          )) : (
+            <div className="col-span-2 rounded-xl border border-dashed border-neutral-800 p-4 text-center text-xs text-neutral-500">
+              Registered business profiles appear here.
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="relative mt-4 flex items-center justify-between px-1 text-[11px] text-neutral-600">
+        <span>One directory. Independent stores.</span>
+        <span>{businesses.length} {businesses.length === 1 ? 'business' : 'businesses'} shown</span>
+      </div>
+    </div>
+  );
+}
+
+const FEATURES = [
+  { number: '01', label: 'Get started', title: 'Register an organization', description: 'Set up your business identity and make it discoverable.' },
+  { number: '02', label: 'Your storefront', title: 'Open an independent store', description: 'Give customers a dedicated place to find your business.' },
+  { number: '03', label: 'Stay organized', title: 'Organize categories', description: 'Keep your catalog structured and easy to browse.' },
+  { number: '04', label: 'Your catalog', title: 'Manage product listings', description: 'Create and maintain the listings in your store.' },
+  { number: '05', label: 'Order workflow', title: 'Manage customer orders', description: 'Review incoming orders and handle them from one workspace.' },
+  { number: '06', label: 'Order visibility', title: 'Track every order', description: 'Keep order progress visible from one place.' },
+  { number: '07', label: 'Business network', title: 'Message other businesses', description: 'Build supplier and partner relationships through direct messaging.' },
+  { number: '08', label: 'When you need help', title: 'Access business support', description: 'Get platform guidance and support when you need it.' },
+];
+
+function FeatureCards() {
+  return (
+    <DragRail label="Business features">
+      {FEATURES.map((feature) => (
+        <article
+          key={feature.number}
+          className="drag-card group flex min-h-[270px] w-[280px] shrink-0 flex-col justify-between rounded-2xl border border-neutral-800 bg-[#101010] p-5 transition duration-300 hover:-translate-y-1 hover:border-neutral-600 hover:bg-[#141414] sm:w-[320px] sm:p-6"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold tracking-[.18em] text-saffron">{feature.number}</span>
+            <span className="rounded-full border border-neutral-800 px-2.5 py-1 text-[10px] font-semibold text-neutral-500">{feature.label}</span>
+          </div>
+          <div className="mt-10">
+            <h3 className="max-w-[230px] text-xl font-bold leading-snug transition-colors group-hover:text-saffron">{feature.title}</h3>
+            <p className="mt-3 text-sm leading-6 text-neutral-400">{feature.description}</p>
+          </div>
+          <div className="mt-7 flex items-center justify-between border-t border-neutral-800 pt-4">
+            <span className="text-[10px] font-bold uppercase tracking-[.18em] text-neutral-600">Karobar workspace</span>
+            <span className="text-lg text-neutral-600 transition-all duration-300 group-hover:translate-x-1 group-hover:text-saffron" aria-hidden="true">→</span>
+          </div>
+        </article>
+      ))}
+    </DragRail>
+  );
+}
+
+function BusinessCard({ business }) {
+  return (
+    <article className="drag-card group w-[290px] shrink-0 overflow-hidden rounded-2xl border border-neutral-800 bg-[#101010] p-5 transition duration-300 hover:-translate-y-1 hover:border-neutral-600 hover:bg-[#141414] sm:w-[340px]">
+      <div className="flex items-start justify-between gap-3">
+        <BusinessMark name={business.name} image={business.image} className="h-14 w-14 shrink-0 rounded-xl text-lg transition-transform duration-300 group-hover:scale-105" />
+        <span className="rounded-full border border-neutral-800 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+          {business.category || 'Business'}
+        </span>
+      </div>
+      <h3 className="mt-6 truncate text-xl font-bold">{business.name}</h3>
+      <p className="mt-2 min-h-[72px] text-sm leading-6 text-neutral-400">
+        {business.about || 'Explore this registered business and its independent store.'}
+      </p>
+      <div className="mt-5 flex items-center justify-between border-t border-neutral-800 pt-4">
+        <span className="text-[10px] font-bold uppercase tracking-[.18em] text-neutral-600">Registered business</span>
+        <span className="text-sm font-semibold text-saffron transition-transform duration-300 group-hover:translate-x-1">Explore ↗</span>
       </div>
     </article>
   );
 }
 
-function Carousel({ items, live }) {
-  const ref = useRef(null);
-  const paused = useRef(false);
-  const [pct, setPct] = useState(0);
-  const step = (dir) => {
-    const el = ref.current; if (!el) return;
-    const w = el.firstElementChild?.getBoundingClientRect().width + 16 || 300;
-    const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
-    if (dir > 0 && end) el.scrollTo({ left: 0, behavior: 'smooth' });
-    else el.scrollBy({ left: dir * w, behavior: 'smooth' });
-  };
-  useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    const t = setInterval(() => !paused.current && !document.hidden && step(1), 3500);
-    return () => clearInterval(t);
-  }, []);
-  const hold = (v) => () => { paused.current = v; };
-  return (
-    <div onMouseEnter={hold(true)} onMouseLeave={hold(false)} onFocus={hold(true)} onBlur={hold(false)} onTouchStart={hold(true)} onTouchEnd={() => setTimeout(hold(false), 4000)}>
-      <div ref={ref} className="no-scrollbar flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth pb-2" tabIndex={0} aria-label="Products" onScroll={(e) => { const t = e.currentTarget; setPct(t.scrollLeft / Math.max(1, t.scrollWidth - t.clientWidth)); }}>
-        {items.map((p, i) => <ProductCard key={p.id ?? i} p={p} live={live} />)}
-      </div>
-      <div className="mt-4 h-0.5 rounded bg-neutral-800"><div className="h-full w-1/4 rounded bg-saffron" style={{ marginLeft: `${pct * 75}%` }} /></div>
-      <div className="mt-4 flex items-center justify-between">
-        <p className="text-xs text-neutral-500">{live ? 'Live products from registered stores.' : 'Sample layout. Live products could not be loaded.'}</p>
-        <div className="flex gap-2">
-          <button className="btn-secondary !px-3.5 !py-2" aria-label="Previous" onClick={() => step(-1)}>‹</button>
-          <button className="btn-secondary !px-3.5 !py-2" aria-label="Next" onClick={() => step(1)}>›</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ── Hero visual: tabbed marketplace preview ── */
-function HeroVisual({ products, orgs, live }) {
-  const [tab, setTab] = useState('products');
-  const [auto, setAuto] = useState(true);
-  useEffect(() => {
-    if (!auto) return undefined;
-    const t = setInterval(() => setTab((x) => (x === 'products' ? 'businesses' : 'products')), 5000);
-    return () => clearInterval(t);
-  }, [auto]);
-  const shown = (tab === 'products' ? products : orgs).slice(0, 4);
-  return (
-    <div style={{ animationDelay: '200ms' }} className="rise panel p-4 shadow-2xl shadow-black/60" aria-label="Marketplace preview">
-      <div className="seg mb-4">
-        {['products', 'businesses'].map((t) => <button key={t} className={`seg-btn capitalize ${tab === t ? 'active' : ''}`} onClick={() => { setTab(t); setAuto(false); }}>{t}</button>)}
-      </div>
-      <div key={tab} className="fade-in grid grid-cols-2 gap-3">
-        {shown.map((x, i) => (
-          <div key={x.id ?? i} style={{ animationDelay: `${i * 90}ms` }} className="rise overflow-hidden rounded-xl border border-neutral-800 bg-black transition hover:border-neutral-600">
-            <Img src={x.image} name={x.name} className="aspect-[4/3] w-full" />
-            <div className="p-3">
-              <p className="truncate text-sm font-semibold">{x.name}</p>
-              <p className="truncate text-xs text-neutral-500">{x.store || x.category}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-      {!live && <p className="mt-3 text-xs text-neutral-600">Sample layout.</p>}
-    </div>
-  );
-}
-
-const ICON = { Discover: 'M21 21l-4.3-4.3M11 18a7 7 0 100-14 7 7 0 000 14z', Shop: 'M6 7h12l-1 13H7L6 7zm3 0a3 3 0 016 0', Connect: 'M4 5h16v11H9l-5 4V5z' };
-
-/* ── Owner features with dashboard preview ── */
-const FEATURES = [
-  ['Register an organization', 'Create your business profile and get discovered.'],
-  ['Open an independent store', 'Your own storefront inside the marketplace.'],
-  ['Organize categories', 'Group products so customers find them fast.'],
-  ['Manage product listings', 'Add, edit, and price your products.'],
-  ['Manage customer orders', 'Track every order from one place.'],
-  ['Message other businesses', 'Talk directly with other business owners.'],
-  ['Access business support', 'Get help when something is unclear.'],
+const STEPS = [
+  { number: '01', title: 'Create your profile', text: 'Register your business and set up its identity.' },
+  { number: '02', title: 'Build your store', text: 'Organize your listings and manage customer orders.' },
+  { number: '03', title: 'Grow connections', text: 'Get discovered and communicate with other businesses.' },
 ];
 
-function OwnerFeatures() {
-  const [i, setI] = useState(0);
-  return (
-    <div className="grid items-center gap-10 md:grid-cols-2">
-      <ul className="space-y-2">
-        {FEATURES.map(([t, d], n) => (
-          <li key={t}>
-            <button onClick={() => setI(n)} aria-pressed={n === i} className={`w-full rounded-xl border px-4 py-3 text-left transition ${n === i ? 'border-saffron/50 bg-[#1a1209]' : 'border-neutral-800 hover:border-neutral-600'}`}>
-              <span className="font-semibold">{t}</span>
-              {n === i && <span className="fade-in mt-1 block text-sm text-neutral-400">{d}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="panel p-5">
-        <div className="mb-4 flex gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-neutral-700" /><i className="h-2.5 w-2.5 rounded-full bg-neutral-700" /><i className="h-2.5 w-2.5 rounded-full bg-neutral-700" /></div>
-        <div key={i} className="fade-in">
-          <p className="text-lg font-bold">{FEATURES[i][0]}</p>
-          <div className="mt-4 space-y-2">
-            {[70, 55, 85, 40].map((w, n) => (
-              <div key={n} className="flex items-center gap-3 rounded-lg border border-neutral-800 p-3">
-                <div className="h-8 w-8 rounded-md bg-neutral-800" />
-                <div className="flex-1 space-y-1.5"><div className="h-2 rounded bg-neutral-700" style={{ width: `${w}%` }} /><div className="h-2 w-1/3 rounded bg-neutral-800" /></div>
-              </div>
-            ))}
-          </div>
-          <p className="mt-4 text-xs text-neutral-600">Illustrative interface.</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ── B2B messenger preview (business owners only) ── */
 function Messenger() {
-  const [msgs, setMsgs] = useState([{ me: false, t: 'Hello, do you supply in bulk?' }, { me: true, t: 'Yes, send me the details.' }]);
-  const [v, setV] = useState('');
+  const [messages, setMessages] = useState([
+    { mine: false, text: 'Hello, do you supply in bulk?' },
+    { mine: true, text: 'Yes, send me the details.' },
+  ]);
+  const [value, setValue] = useState('');
   const [typing, setTyping] = useState(false);
-  const box = useRef(null);
-  useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight, behavior: 'smooth' }); }, [msgs, typing]);
-  const send = (e) => { e.preventDefault(); if (!v.trim()) return; setMsgs((m) => [...m, { me: true, t: v.trim() }]); setV(''); setTyping(true); setTimeout(() => { setMsgs((m) => [...m, { me: false, t: 'Thanks, I will get back to you shortly.' }]); setTyping(false); }, 1400); };
+  const messageList = useRef(null);
+
+  useEffect(() => {
+    messageList.current?.scrollTo({ top: messageList.current.scrollHeight, behavior: 'smooth' });
+  }, [messages, typing]);
+
+  const send = (event) => {
+    event.preventDefault();
+    if (!value.trim()) return;
+    setMessages((current) => [...current, { mine: true, text: value.trim() }]);
+    setValue('');
+    setTyping(true);
+    window.setTimeout(() => {
+      setMessages((current) => [...current, { mine: false, text: 'Thanks, I will get back to you shortly.' }]);
+      setTyping(false);
+    }, 1200);
+  };
+
   return (
     <div className="panel mx-auto w-full max-w-md overflow-hidden">
-      <div className="border-b border-neutral-800 px-4 py-3 text-sm font-semibold">Business messenger <span className="ml-2 text-xs font-normal text-neutral-500">Business owners only</span></div>
-      <div ref={box} className="h-56 space-y-2 overflow-y-auto p-4">
-        {msgs.map((m, n) => <p key={n} className={`fade-in w-fit max-w-[80%] rounded-2xl px-3.5 py-2 text-sm ${m.me ? 'ml-auto bg-saffron text-black' : 'bg-neutral-800'}`}>{m.t}</p>)}
-        {typing && <p className="fade-in flex w-fit gap-1 rounded-2xl bg-neutral-800 px-4 py-3" aria-label="Typing">{[0, 1, 2].map((d) => <i key={d} className="dot h-1.5 w-1.5 rounded-full bg-neutral-400" style={{ animationDelay: `${d * 0.2}s` }} />)}</p>}
+      <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-4">
+        <div>
+          <p className="text-sm font-semibold">Business messenger</p>
+          <p className="mt-1 text-[10px] text-neutral-600">A look at business-to-business chat</p>
+        </div>
+        <span className="h-2 w-2 rounded-full bg-emerald-500" />
+      </div>
+      <div ref={messageList} className="h-56 space-y-3 overflow-y-auto p-4">
+        {messages.map((message, index) => (
+          <p key={index} className={'fade-in w-fit max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm ' + (message.mine ? 'ml-auto bg-saffron text-black' : 'bg-neutral-800 text-neutral-200')}>
+            {message.text}
+          </p>
+        ))}
+        {typing && <p className="fade-in flex w-fit gap-1 rounded-2xl bg-neutral-800 px-4 py-3" aria-label="Typing">
+          {[0, 1, 2].map((item) => <i key={item} className="dot h-1.5 w-1.5 rounded-full bg-neutral-400" style={{ animationDelay: (item * 0.2) + 's' }} />)}
+        </p>}
       </div>
       <form onSubmit={send} className="flex gap-2 border-t border-neutral-800 p-3">
-        <input className="field !py-2" value={v} onChange={(e) => setV(e.target.value)} placeholder="Try typing a message" maxLength={120} />
-        <button className="btn !py-2">Send</button>
+        <input className="field !py-2" value={value} onChange={(event) => setValue(event.target.value)} placeholder="Write a message" maxLength={120} aria-label="Message" />
+        <button className="btn !py-2" type="submit">Send</button>
       </form>
     </div>
   );
 }
 
-/* ── Customer journey ── */
-const JOURNEY = [
-  ['Register', 'Create your own customer account.'], ['Discover', 'Explore registered organizations.'], ['Visit a store', 'Open an individual business store.'],
-  ['View details', 'Check product details before you decide.'], ['Purchase', 'Buy the products you want.'], ['Review', 'Share feedback on what you bought.'],
-];
-
-function Journey() {
-  const [i, setI] = useState(0);
-  return (
-    <div>
-      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-2" role="tablist">
-        {JOURNEY.map(([t], n) => (
-          <button key={t} role="tab" aria-selected={n === i} onClick={() => setI(n)} className={`shrink-0 rounded-full border px-4 py-2 text-sm transition ${n === i ? 'border-saffron bg-saffron font-bold text-black' : 'border-neutral-800 text-neutral-400 hover:text-white'}`}>{t}</button>
-        ))}
-      </div>
-      <div className="panel mt-5 p-8" role="tabpanel">
-        <div key={i} className="fade-in">
-          <p className="text-sm text-neutral-500">Step {i + 1} of {JOURNEY.length}</p>
-          <p className="mt-2 text-2xl font-bold">{JOURNEY[i][0]}</p>
-          <p className="mt-2 text-neutral-400">{JOURNEY[i][1]}</p>
-          <div className="mt-6 h-1.5 overflow-hidden rounded bg-neutral-800"><div className="h-full bg-saffron transition-all duration-500" style={{ width: `${((i + 1) / JOURNEY.length) * 100}%` }} /></div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ── FAQ ── */
 const FAQS = [
-  ['Who is Karobar designed for?', 'Karobar is designed for businesses looking to establish an online presence and customers looking to discover and purchase products from registered businesses.'],
-  ['What can businesses do on Karobar?', 'Businesses can register organizations, establish stores, manage categories and product listings, handle customer orders, and communicate with other business owners.'],
-  ['Can customers discover businesses independently?', 'Yes. Customers can explore registered organizations, visit their stores, browse products, and make purchases.'],
+  ['Who is Karobar designed for?', 'Karobar connects independent businesses with customers and other businesses.'],
+  ['What can a business manage?', 'Businesses can register an organization, open a store, organize categories and listings, manage customer orders, and communicate with other owners.'],
+  ['Can customers discover businesses independently?', 'Yes. Customers can explore registered organizations and visit their independent stores.'],
   ['Can customers create accounts?', 'Yes. Customers can register independently and access their own customer dashboard.'],
-  ['Can customers review products?', 'Yes. Customers can share reviews and feedback on products after purchasing.'],
-  ['Does Karobar provide business communication?', 'Yes. Karobar includes a dedicated messaging system for communication between business owners.'],
-  ['What support services does Karobar provide?', 'Karobar provides platform support through its existing support system, including its AI-powered assistant where available.'],
-  ['Is Karobar only for large organizations?', 'No. Businesses of different sizes can use the platform, subject to its registration requirements.'],
+  ['Can businesses communicate with each other?', 'Yes. Karobar includes a dedicated business messaging experience.'],
+  ['Where can I get help?', 'Platform support is available through the support experience, including the AI-powered assistant where enabled.'],
 ];
 
 function Faq() {
   const [open, setOpen] = useState(0);
+
   return (
     <div className="mx-auto max-w-3xl divide-y divide-neutral-800 rounded-2xl border border-neutral-800">
-      {FAQS.map(([q, a], n) => (
-        <div key={q}>
-          <button className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left font-semibold" aria-expanded={open === n} onClick={() => setOpen(open === n ? -1 : n)}>
-            {q}<span className={`text-saffron transition-transform ${open === n ? 'rotate-45' : ''}`}>+</span>
+      {FAQS.map(([question, answer], index) => (
+        <div key={question}>
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold transition-colors hover:text-saffron sm:text-base"
+            aria-expanded={open === index}
+            onClick={() => setOpen(open === index ? -1 : index)}
+          >
+            {question}
+            <span className={'text-lg text-saffron transition-transform duration-300 ' + (open === index ? 'rotate-45' : '')}>+</span>
           </button>
-          <div className={`grid transition-all duration-300 ${open === n ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
-            <p className="overflow-hidden px-5 text-neutral-400"><span className="block pb-4">{a}</span></p>
+          <div className={'grid transition-all duration-300 ' + (open === index ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+            <p className="overflow-hidden px-5 text-sm leading-6 text-neutral-400">
+              <span className="block pb-4">{answer}</span>
+            </p>
           </div>
         </div>
       ))}
@@ -316,135 +543,176 @@ function Faq() {
   );
 }
 
-/* ── Support preview (canned answers from the FAQ; not the live assistant) ── */
 function SupportPreview() {
-  const [q, setQ] = useState(null);
-  const chips = [1, 3, 6];
+  const [selected, setSelected] = useState(null);
+  const prompts = [1, 2, 4];
+
   return (
-    <div className="panel mx-auto w-full max-w-md p-4">
-      <p className="mb-3 text-sm font-semibold">Support preview</p>
-      <div className="flex flex-wrap gap-2">
-        {chips.map((c) => <button key={c} onClick={() => setQ(c)} className={`rounded-full border px-3 py-1.5 text-xs transition ${q === c ? 'border-saffron text-saffron' : 'border-neutral-700 text-neutral-300 hover:border-neutral-500'}`}>{FAQS[c][0]}</button>)}
+    <div className="panel mx-auto w-full max-w-md p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <p className="text-sm font-semibold">Business support</p>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-saffron">Preview</span>
       </div>
-      <div className="mt-4 min-h-[88px] rounded-xl bg-neutral-900 p-4 text-sm text-neutral-300">
-        {q == null ? 'Pick a question to see an example answer.' : <span key={q} className="fade-in block">{FAQS[q][1]}</span>}
+      <div className="flex flex-wrap gap-2">
+        {prompts.map((index) => (
+          <button
+            key={index}
+            type="button"
+            onClick={() => setSelected(index)}
+            className={'rounded-full border px-3 py-2 text-xs transition-colors ' + (selected === index ? 'border-saffron/50 bg-[#20180d] text-saffron' : 'border-neutral-800 text-neutral-400 hover:border-neutral-600 hover:text-white')}
+          >
+            {FAQS[index][0]}
+          </button>
+        ))}
+      </div>
+      <div className="mt-4 flex min-h-[100px] items-start rounded-xl bg-neutral-950 p-4 text-sm leading-6 text-neutral-300">
+        {selected == null ? 'Choose a topic to preview the kind of guidance available.' : FAQS[selected][1]}
       </div>
     </div>
   );
 }
 
-/* ── Page ── */
 export default function Landing({ signedIn }) {
-  const products = useData(PRODUCTS_ROUTE, normProduct, SAMPLE_PRODUCTS);
-  const orgs = useData(BUSINESSES_ROUTE, normOrg, SAMPLE_ORGS);
-  const reg = signedIn ? '#dashboard' : '#signup';
+  const businesses = useBusinesses();
+  const registerHref = signedIn ? '#dashboard' : '#signup';
 
   return (
     <div id="top">
-      <style>{`.no-scrollbar{scrollbar-width:none}.no-scrollbar::-webkit-scrollbar{display:none}html{scroll-behavior:smooth}@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}.rise{animation:rise .8s cubic-bezier(.2,.7,.2,1) both}@keyframes dot{0%,80%,100%{opacity:.25}40%{opacity:1}}.dot{animation:dot 1.2s infinite}.btn:hover,.btn-secondary:hover{transform:translateY(-1px)}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.rise,.dot{animation:none}}`}</style>
+      <style>{'.no-scrollbar{scrollbar-width:none}.no-scrollbar::-webkit-scrollbar{display:none}.drag-rail{scroll-snap-type:x mandatory;scroll-behavior:smooth;cursor:grab;touch-action:pan-x}.drag-rail.is-dragging{scroll-behavior:auto;cursor:grabbing;user-select:none}.drag-card{scroll-snap-align:start}@keyframes fade-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}.fade-in{animation:fade-in .3s ease both}.dot{animation:dot 1.2s infinite}@keyframes dot{0%,80%,100%{opacity:.25}40%{opacity:1}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.drag-rail{scroll-behavior:auto}.fade-in,.dot{animation:none!important}*{transition-duration:0.01ms!important}}'}</style>
       <Nav signedIn={signedIn} />
-      <main className="mx-auto max-w-6xl px-6">
-        <section className="grid items-center gap-12 pb-12 pt-32 md:grid-cols-2 md:pt-40">
+
+      <main className="mx-auto max-w-6xl px-5 md:px-6">
+        <section className="grid items-center gap-12 pb-14 pt-32 md:grid-cols-[1.02fr_.98fr] md:gap-14 md:pb-20 md:pt-40">
           <div>
-            <h1 className="rise text-balance text-5xl font-extrabold leading-[1.02] tracking-tight md:text-7xl">Where Businesses Meet Opportunities.</h1>
-            <p style={{ animationDelay: '120ms' }} className="rise mt-6 max-w-md text-lg text-neutral-400">Discover businesses, explore products, and build meaningful commercial connections, all in one place.</p>
-            <div style={{ animationDelay: '240ms' }} className="rise mt-8 flex flex-wrap gap-3">
-              <a className="btn" href={DISCOVER_HREF}>Explore Marketplace</a>
-              <a className="btn-secondary" href={reg}>Register Your Business</a>
+            <p className="rise mb-5 text-xs font-bold uppercase tracking-[.24em] text-saffron">A better way to do business</p>
+            <h1 className="rise max-w-2xl text-balance text-5xl font-extrabold leading-[1.02] tracking-tight md:text-7xl">
+              Where businesses meet opportunity.
+            </h1>
+            <p className="rise mt-6 max-w-lg text-base leading-7 text-neutral-400 md:text-lg">
+              Discover independent businesses, explore their stores, and build stronger commercial connections in one place.
+            </p>
+            <div className="rise mt-8 flex flex-wrap gap-3">
+              <a className="btn" href={BUSINESSES_HREF}>Explore businesses <span aria-hidden="true">↗</span></a>
+              <a className="btn-secondary" href={registerHref}>Register your business</a>
+            </div>
+            <div className="mt-12 flex flex-wrap gap-x-7 gap-y-3 border-t border-neutral-900 pt-5 text-xs text-neutral-500">
+              <span><strong className="mr-2 text-white">01</strong>Independent stores</span>
+              <span><strong className="mr-2 text-white">02</strong>Order management</span>
+              <span><strong className="mr-2 text-white">03</strong>Business network</span>
             </div>
           </div>
-          <HeroVisual products={products.items} orgs={orgs.items} live={products.live && orgs.live} />
+          <HeroVisual businesses={businesses.items} live={businesses.live} loading={businesses.loading} />
         </section>
 
-        <Section id="discover">
-          <Heading title="Products from real stores." text="Browse what registered businesses are selling right now." />
-          <Carousel items={products.items} live={products.live} />
-        </Section>
-
         <Section id="businesses">
-          <Heading title="Discover businesses on your own." text="Every registered business has its own store. Visit it, browse, and buy." />
-          <div className="grid gap-4 md:grid-cols-3">
-            {orgs.items.slice(0, 3).map((o, i) => (
-              <Reveal key={o.id ?? i} delay={i * 120} className="h-full"><article className="flex h-full flex-col rounded-2xl border border-neutral-800 bg-[#101010] p-5 transition hover:border-neutral-600">
-                <div className="flex items-center gap-3">
-                  <Img src={o.image} name={o.name} className="h-12 w-12 rounded-xl" />
-                  <div className="min-w-0"><h3 className="truncate font-semibold">{o.name}</h3><p className="text-xs text-neutral-500">{o.category}</p></div>
-                </div>
-                <p className="mt-4 line-clamp-3 flex-1 text-sm text-neutral-400">{o.about}</p>
-                <a className="btn-secondary mt-5 !py-2 text-sm" href={BUSINESSES_HREF}>Explore Store</a>
-              </article></Reveal>
-            ))}
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+            <Heading
+              eyebrow="The business directory"
+              title="Meet the businesses."
+              text="Explore registered organizations and the independent stores they run."
+            />
+            <span className="mb-9 rounded-full border border-neutral-800 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+              {businesses.loading ? 'Loading directory' : businesses.live ? 'Connected to directory' : 'Preview directory'}
+            </span>
           </div>
-          {!orgs.live && <p className="mt-4 text-xs text-neutral-500">Sample layout. Live businesses could not be loaded.</p>}
+
+          {businesses.loading ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {[0, 1, 2].map((item) => <div key={item} className="h-56 animate-pulse rounded-2xl border border-neutral-900 bg-[#101010]" />)}
+            </div>
+          ) : (
+            <DragRail label="Registered businesses">
+              {businesses.items.map((business, index) => (
+                <BusinessCard key={business.id || business.name || index} business={business} />
+              ))}
+            </DragRail>
+          )}
+
+          {!businesses.live && !businesses.loading && (
+            <p className="mt-4 text-[11px] text-neutral-600">Showing sample cards because the business directory could not be reached.</p>
+          )}
         </Section>
 
         <Section id="how">
-          <Heading title="How Karobar works" center />
-          <div className="grid gap-4 md:grid-cols-3">
-            {[['01', 'Discover', 'Explore registered organizations and their stores.'], ['02', 'Shop', 'Browse products, purchase items, and share reviews.'], ['03', 'Connect', 'Businesses communicate and establish commercial relationships.']].map(([n, t, d]) => (
-              <div key={n} className="group rounded-2xl border border-neutral-800 p-6 transition duration-300 hover:-translate-y-1 hover:border-saffron/50">
-                <div className="flex items-center justify-between"><svg viewBox="0 0 24 24" aria-hidden className="h-11 w-11 rounded-xl border border-neutral-800 p-2.5 text-saffron transition duration-300 group-hover:scale-110 group-hover:border-saffron/50" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={ICON[t]} /></svg><span className="text-2xl font-extrabold text-neutral-700 transition group-hover:text-saffron">{n}</span></div>
-                <h3 className="mt-6 text-xl font-bold">{t}</h3>
-                <p className="mt-2 text-sm text-neutral-400">{d}</p>
-              </div>
+          <Heading eyebrow="Simple by design" title="A clearer way to get started." text="Move from business registration to a connected storefront in a few steps." center />
+          <div className="grid gap-3 md:grid-cols-3">
+            {STEPS.map((step) => (
+              <article key={step.number} className="group rounded-2xl border border-neutral-800 bg-[#0d0d0d] p-6 transition duration-300 hover:-translate-y-1 hover:border-neutral-600">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold tracking-[.18em] text-saffron">{step.number}</span>
+                  <span className="text-2xl text-neutral-700 transition-colors group-hover:text-saffron" aria-hidden="true">↗</span>
+                </div>
+                <h3 className="mt-9 text-xl font-bold">{step.title}</h3>
+                <p className="mt-3 text-sm leading-6 text-neutral-400">{step.text}</p>
+              </article>
             ))}
           </div>
         </Section>
 
         <Section id="owners">
-          <Heading title="Everything a business needs to sell online." />
-          <OwnerFeatures />
+          <Heading
+            eyebrow="For business owners"
+            title="Business tools, all in one place."
+            text="The everyday essentials for running your organization, store, orders, and business relationships."
+          />
+          <FeatureCards />
         </Section>
 
         <Section id="messenger">
           <div className="grid items-center gap-10 md:grid-cols-2">
             <div>
-              <h2 className="text-3xl font-extrabold tracking-tight md:text-5xl">Better Connections. Better Business.</h2>
-              <p className="mt-4 max-w-md text-neutral-400">Connect and communicate directly with other businesses through Karobar's dedicated business messenger.</p>
+              <p className="mb-3 text-xs font-bold uppercase tracking-[.22em] text-saffron">Business network</p>
+              <h2 className="text-3xl font-extrabold tracking-tight md:text-5xl">Better connections. Better business.</h2>
+              <p className="mt-4 max-w-md text-sm leading-7 text-neutral-400 md:text-base">
+                Reach other business owners directly and keep important conversations in one place.
+              </p>
             </div>
             <Messenger />
           </div>
         </Section>
 
-        <Section id="customers">
-          <Heading title="Everything You Need to Shop Smarter." />
-          <Journey />
-        </Section>
-
         <Section id="support">
           <div className="grid items-center gap-10 md:grid-cols-2">
             <div>
-              <h2 className="text-3xl font-extrabold tracking-tight md:text-5xl">Need Help? We've Got You.</h2>
-              <p className="mt-4 max-w-md text-neutral-400">Reach platform support, including the AI-powered assistant where available.</p>
+              <p className="mb-3 text-xs font-bold uppercase tracking-[.22em] text-saffron">Help when you need it</p>
+              <h2 className="text-3xl font-extrabold tracking-tight md:text-5xl">Support that stays close.</h2>
+              <p className="mt-4 max-w-md text-sm leading-7 text-neutral-400 md:text-base">
+                Find guidance for common questions and reach the platform support experience when you need a hand.
+              </p>
             </div>
             <SupportPreview />
           </div>
         </Section>
 
         <Section id="faq">
-          <Heading title="Frequently asked questions" center />
+          <Heading eyebrow="Need to know" title="Frequently asked questions." center />
           <Faq />
         </Section>
 
-        <Section id="cta">
-          <div className="rounded-3xl border border-neutral-800 bg-[#101010] px-6 py-16 text-center">
-            <h2 className="mx-auto max-w-2xl text-3xl font-extrabold tracking-tight md:text-5xl">Your Business Deserves a Bigger Marketplace.</h2>
-            <p className="mt-4 text-neutral-400">Start discovering opportunities and connecting with the right people.</p>
+        <Section id="cta" className="pb-20">
+          <div className="rounded-3xl border border-neutral-800 bg-[#101010] px-6 py-14 text-center sm:py-16">
+            <p className="mb-3 text-xs font-bold uppercase tracking-[.22em] text-saffron">Make your next move</p>
+            <h2 className="mx-auto max-w-2xl text-3xl font-extrabold tracking-tight md:text-5xl">Give your business room to grow.</h2>
+            <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-neutral-400 md:text-base">
+              Build your presence, manage your store, and connect with the Karobar business network.
+            </p>
             <div className="mt-8 flex flex-wrap justify-center gap-3">
-              <a className="btn" href={DISCOVER_HREF}>Explore Karobar</a>
-              <a className="btn-secondary" href={reg}>Register Your Business</a>
+              <a className="btn" href={registerHref}>Get started</a>
+              <a className="btn-secondary" href={BUSINESSES_HREF}>Explore businesses</a>
             </div>
           </div>
         </Section>
       </main>
 
       <footer className="border-t border-neutral-900">
-        <div className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-10 md:flex-row md:items-center md:justify-between">
-          <b className="text-lg">Karobar<span className="text-saffron">.</span></b>
-          <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-neutral-400">
-            {[['Discover', DISCOVER_HREF], ['Businesses', BUSINESSES_HREF], ['Customer Access', '#signup'], ['Business Registration', '#signup'], ['FAQs', '#faq'], ['Support', '#support']].map(([l, h]) => <a key={l} href={h} className="hover:text-white">{l}</a>)}
+        <div className="mx-auto flex max-w-6xl flex-col gap-5 px-5 py-9 md:flex-row md:items-center md:justify-between md:px-6">
+          <a href="#top" className="text-lg font-extrabold">Karobar<span className="text-saffron">.</span></a>
+          <nav className="flex flex-wrap gap-x-6 gap-y-3 text-xs text-neutral-500" aria-label="Footer navigation">
+            {[['Businesses', BUSINESSES_HREF], ['Business registration', '#signup'], ['FAQs', '#faq'], ['Support', '#support']].map(([label, href]) => (
+              <a key={label} href={href} className="transition-colors hover:text-white">{label}</a>
+            ))}
           </nav>
-          <p className="text-xs text-neutral-600">© {new Date().getFullYear()} Karobar</p>
+          <p className="text-[11px] text-neutral-700">© {new Date().getFullYear()} Karobar</p>
         </div>
       </footer>
     </div>
