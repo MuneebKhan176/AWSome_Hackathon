@@ -25,13 +25,6 @@ const normalizeBusiness = (business) => ({
   category: pick(business, ['category', 'industry', 'category_name']),
 });
 
-const SAMPLE_BUSINESSES = [
-  { id: 'sample-1', name: 'FreshMart', category: 'Groceries', about: 'Everyday essentials from a local independent store.' },
-  { id: 'sample-2', name: 'Urban Threads', category: 'Fashion', about: 'A business profile with its own independent storefront.' },
-  { id: 'sample-3', name: 'Home & Living', category: 'Home goods', about: 'Discover products and services from registered businesses.' },
-  { id: 'sample-4', name: 'Daily Needs', category: 'Retail', about: 'A local business ready to connect with new customers.' },
-];
-
 function useBusinesses() {
   const [state, setState] = useState({ items: [], live: false, loading: true });
 
@@ -42,13 +35,11 @@ function useBusinesses() {
       .then((response) => {
         const items = getBusinessRows(response).map(normalizeBusiness).filter((business) => business.name);
         if (active) {
-          setState(items.length
-            ? { items, live: true, loading: false }
-            : { items: SAMPLE_BUSINESSES, live: false, loading: false });
+          setState({ items, live: true, loading: false });
         }
       })
       .catch(() => {
-        if (active) setState({ items: SAMPLE_BUSINESSES, live: false, loading: false });
+        if (active) setState({ items: [], live: false, loading: false });
       });
 
     return () => { active = false; };
@@ -329,7 +320,7 @@ function DragRail({ children, label }) {
 }
 
 function HeroVisual({ businesses, live, loading }) {
-  const featured = businesses[0] || SAMPLE_BUSINESSES[0];
+  const featured = businesses[0] || null;
   const supporting = businesses.slice(1, 3);
 
   return (
@@ -344,28 +335,40 @@ function HeroVisual({ businesses, live, loading }) {
             <p className="mt-1 text-sm font-semibold text-white">Independent businesses</p>
           </div>
           <span className="rounded-full border border-neutral-800 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-            {loading ? 'Loading' : live ? 'Live directory' : 'Preview'}
+            {loading ? 'Loading' : live ? (businesses.length ? 'Live directory' : 'No listings') : 'Unavailable'}
           </span>
         </div>
 
-        <div className="mt-6 rounded-2xl border border-neutral-800 bg-[#090909] p-4 sm:p-5">
-          <div className="flex items-center gap-4">
-            <BusinessMark name={featured.name} image={featured.image} className="h-14 w-14 shrink-0 rounded-xl text-xl" />
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-bold uppercase tracking-[.18em] text-saffron">Featured business</p>
-              <h3 className="mt-1 truncate text-lg font-bold">{featured.name}</h3>
-              <p className="mt-1 truncate text-xs text-neutral-500">{featured.category || 'Registered business'}</p>
+        {featured ? (
+          <div className="mt-6 rounded-2xl border border-neutral-800 bg-[#090909] p-4 sm:p-5">
+            <div className="flex items-center gap-4">
+              <BusinessMark name={featured.name} image={featured.image} className="h-14 w-14 shrink-0 rounded-xl text-xl" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-bold uppercase tracking-[.18em] text-saffron">Registered business</p>
+                <h3 className="mt-1 truncate text-lg font-bold">{featured.name}</h3>
+                <p className="mt-1 truncate text-xs text-neutral-500">{featured.category || 'Business'}</p>
+              </div>
+              <span className="text-xl text-saffron" aria-hidden="true">↗</span>
             </div>
-            <span className="text-xl text-saffron" aria-hidden="true">↗</span>
+            {featured.about && <p className="mt-5 line-clamp-2 text-sm leading-6 text-neutral-400">{featured.about}</p>}
+            <div className="mt-5 flex items-center justify-between border-t border-neutral-800 pt-4 text-xs">
+              <span className="text-neutral-500">Business profile</span>
+              <span className="font-semibold text-saffron">Explore directory</span>
+            </div>
           </div>
-          <p className="mt-5 line-clamp-2 text-sm leading-6 text-neutral-400">
-            {featured.about || 'A registered business with its own independent storefront on Karobar.'}
-          </p>
-          <div className="mt-5 flex items-center justify-between border-t border-neutral-800 pt-4 text-xs">
-            <span className="text-neutral-500">Business profile</span>
-            <span className="font-semibold text-saffron">Explore directory</span>
+        ) : (
+          <div className="mt-6 flex min-h-[190px] flex-col justify-center rounded-2xl border border-dashed border-neutral-800 bg-[#090909] p-6">
+            <p className="text-xs font-bold uppercase tracking-[.18em] text-neutral-500">
+              {loading ? 'Loading directory' : live ? 'Directory is empty' : 'Directory unavailable'}
+            </p>
+            <p className="mt-3 text-lg font-semibold text-white">
+              {loading ? 'Finding registered businesses…' : live ? 'No businesses listed yet.' : 'Business listings could not be loaded.'}
+            </p>
+            <p className="mt-2 text-sm leading-6 text-neutral-500">
+              {loading ? 'Business profiles will appear here.' : live ? 'Registered organizations will appear here when they are available.' : 'Please try again later.'}
+            </p>
           </div>
-        </div>
+        )}
 
         <div className="mt-3 grid grid-cols-2 gap-3">
           {supporting.length ? supporting.map((business, index) => (
@@ -612,7 +615,7 @@ export default function Landing({ signedIn }) {
               text="Explore registered organizations and the independent stores they run."
             />
             <span className="mb-9 rounded-full border border-neutral-800 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
-              {businesses.loading ? 'Loading directory' : businesses.live ? 'Connected to directory' : 'Preview directory'}
+              {businesses.loading ? 'Loading directory' : businesses.live ? (businesses.items.length ? 'Connected to directory' : 'No listings yet') : 'Directory unavailable'}
             </span>
           </div>
 
@@ -620,16 +623,21 @@ export default function Landing({ signedIn }) {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {[0, 1, 2].map((item) => <div key={item} className="h-56 animate-pulse rounded-2xl border border-neutral-900 bg-[#101010]" />)}
             </div>
-          ) : (
+          ) : businesses.items.length ? (
             <DragRail label="Registered businesses">
               {businesses.items.map((business, index) => (
                 <BusinessCard key={business.id || business.name || index} business={business} />
               ))}
             </DragRail>
-          )}
-
-          {!businesses.live && !businesses.loading && (
-            <p className="mt-4 text-[11px] text-neutral-600">Showing sample cards because the business directory could not be reached.</p>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-neutral-800 bg-[#101010] px-6 py-10 text-center">
+              <p className="text-base font-semibold text-white">
+                {businesses.live ? 'No businesses listed yet.' : 'Business directory is currently unavailable.'}
+              </p>
+              <p className="mt-2 text-sm text-neutral-500">
+                {businesses.live ? 'Registered organizations will appear here.' : 'Business listings will appear here when the service is available.'}
+              </p>
+            </div>
           )}
         </Section>
 
