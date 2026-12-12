@@ -4,6 +4,18 @@ import { api } from './api';
 const date = (value) => value ? new Date(value).toLocaleString() : '';
 const title = (value) => String(value || '').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
+function isHumanRequest(message) {
+  const text = String(message || '').toLowerCase();
+  return [
+    /\b(?:real person|human(?: agent| support)?|live agent|support agent|representative|customer service)\b/,
+    /\b(?:talk|speak|chat)\s+(?:to|with)\s+(?:a|an|the)?\s*(?:real person|person|human|agent|representative|someone)\b/,
+    /\b(?:connect|transfer|put)\s+me\s+(?:to|through|with)\s+(?:a|an|the)?\s*(?:real person|person|human|agent|representative|someone)\b/,
+    /\b(?:need|want|prefer|request)\s+(?:to\s+)?(?:talk|speak|chat)\s+(?:to|with)\s+(?:a|an|the)?\s*(?:real person|person|human|agent|representative|someone)\b/,
+    /\b(?:i wanna|i want|i would like|i'd like|let me)\s+(?:to\s+)?(?:talk|speak|chat)\s+(?:to|with)\s+(?:a|an|the)?\s*(?:real person|person|human|agent|representative|someone)\b/,
+    /\b(?:human|real person|live agent|representative)\s+(?:please|now)\b/,
+  ].some((pattern) => pattern.test(text));
+}
+
 export default function CustomerSupportPanel({ store, token, orders = [], onBack }) {
   const [conversations, setConversations] = useState([]);
   const [conversation, setConversation] = useState(null);
@@ -12,7 +24,7 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
   const [orderId, setOrderId] = useState('');
   const [draft, setDraft] = useState('');
   const [assessment, setAssessment] = useState(null);
-  const [humanOption, setHumanOption] = useState(false);
+  const [humanIntentDetected, setHumanIntentDetected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -31,7 +43,9 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
 
   const loadMessages = useCallback(async (id) => {
     const result = await api('customer-support/conversations/' + id + '/messages', { token });
-    setMessages(result.data || []);
+    const rows = result.data || [];
+    setMessages(rows);
+    return rows;
   }, [token]);
 
   useEffect(() => {
@@ -55,9 +69,9 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
     setBusy(true);
     setError('');
     try {
-      await loadMessages(item.id);
+      const rows = await loadMessages(item.id);
       setConversation(item);
-      setHumanOption(Boolean(item.escalation_recommended));
+      setHumanIntentDetected(rows.some((message) => message.sender_type === 'CUSTOMER' && isHumanRequest(message.body)));
       setAssessment({
         resolution_score: Number(item.resolution_score) || 0,
         escalation_score: Number(item.escalation_score) || 0,
@@ -73,6 +87,7 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
   const startConversation = async (event) => {
     event.preventDefault();
     if (!draft.trim()) return;
+    const initialMessage = draft.trim();
     setBusy(true);
     setError('');
     try {
@@ -83,14 +98,14 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
           business_id: store.id,
           mode,
           order_id: orderId || undefined,
-          message: draft.trim(),
+          message: initialMessage,
         },
       });
       const item = result.data.conversation;
       setConversation(item);
       setDraft('');
       setAssessment(result.data.assessment || null);
-      setHumanOption(Boolean(result.data.assessment?.human_option));
+      setHumanIntentDetected(isHumanRequest(initialMessage));
       setMessages([...(result.data.answer ? [result.data.answer] : [])]);
       await loadMessages(item.id);
       await loadConversations();
@@ -104,18 +119,19 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
   const sendMessage = async (event) => {
     event.preventDefault();
     if (!conversation || !draft.trim()) return;
+    const submittedMessage = draft.trim();
     setBusy(true);
     setError('');
     try {
       const result = await api('customer-support/conversations/' + conversation.id + '/messages', {
         method: 'POST',
         token,
-        body: { message: draft.trim() },
+        body: { message: submittedMessage },
       });
       setDraft('');
+      if (isHumanRequest(submittedMessage)) setHumanIntentDetected(true);
       if (result.data?.assessment) {
         setAssessment(result.data.assessment);
-        setHumanOption(Boolean(result.data.assessment.human_option));
       }
       if (result.data?.conversation) setConversation(result.data.conversation);
       await loadMessages(conversation.id);
@@ -128,19 +144,39 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
   };
 
   const requestHuman = async () => {
-    if (!conversation) return;
+    if (conversation && conversation.status !== 'AI_HANDLED') return;
+    if (!conversation && !store?.id) return;
     setBusy(true);
     setError('');
     try {
-      const result = await api('customer-support/conversations/' + conversation.id + '/request-human', {
+      let target = conversation;
+      if (!target) {
+        const created = await api('customer-support/conversations', {
+          method: 'POST',
+          token,
+          body: {
+            business_id: store.id,
+            mode,
+            order_id: orderId || undefined,
+            message: 'I would like to speak with a member of the store team.',
+          },
+        });
+        target = created.data.conversation;
+        if (!target?.id) throw new Error('The support conversation could not be created.');
+        setConversation(target);
+        setAssessment(created.data.assessment || null);
+        await loadMessages(target.id);
+      }
+
+      const result = await api('customer-support/conversations/' + target.id + '/request-human', {
         method: 'POST',
         token,
         body: {},
       });
-      setConversation((old) => ({ ...old, ...result.data }));
-      setHumanOption(false);
+      setConversation((old) => ({ ...(old || target), ...result.data }));
+      setHumanIntentDetected(true);
       await loadConversations();
-      await loadMessages(conversation.id);
+      await loadMessages(target.id);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -152,7 +188,7 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
     setConversation(null);
     setMessages([]);
     setAssessment(null);
-    setHumanOption(false);
+    setHumanIntentDetected(false);
     loadConversations().catch(() => {});
   };
 
@@ -202,6 +238,13 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
             </form>
           </section>
           <aside className="panel p-5">
+            <div className="mb-5 rounded-xl border border-amber-900/50 bg-amber-950/15 p-4">
+              <p className="text-sm font-bold text-amber-100">Prefer a person?</p>
+              <p className="mt-1 text-xs leading-5 text-neutral-400">Skip the assistant and send a request directly to the store team.</p>
+              <button type="button" onClick={requestHuman} disabled={busy} className="btn-secondary mt-3 w-full border-amber-800 text-amber-100 hover:bg-amber-950/40">
+                Talk to a person →
+              </button>
+            </div>
             <h2 className="font-bold">Your previous conversations</h2>
             <p className="mt-1 text-xs text-neutral-500">Only conversations with this organization appear here.</p>
             {loading ? <p className="py-8 text-center text-sm text-neutral-500">Loading…</p> : conversations.length === 0 ? (
@@ -246,11 +289,10 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
                 );
               })}
             </div>
-            {humanOption && conversation.status === 'AI_HANDLED' && (
-              <div className="mx-4 mb-3 rounded-xl border border-amber-900/60 bg-amber-950/20 p-4">
-                <p className="text-sm font-semibold text-amber-100">This issue may need the store team.</p>
-                <p className="mt-1 text-xs leading-5 text-neutral-400">The assistant identified a serious issue using your message and the verified order record. Did the answer resolve it? Request a person only if you still need help.</p>
-                <button type="button" onClick={requestHuman} disabled={busy} className="btn-secondary mt-3 border-amber-800 text-amber-100 hover:bg-amber-950/40">I still need help — request a person</button>
+            {humanIntentDetected && conversation.status === 'AI_HANDLED' && (
+              <div role="status" className="mx-4 mb-3 rounded-xl border border-amber-900/60 bg-amber-950/20 p-4">
+                <p className="text-sm font-semibold text-amber-100">Would you prefer to speak with a person?</p>
+                <p className="mt-1 text-xs leading-5 text-neutral-400">I noticed your message. Use the “Talk to a person” option beside the conversation to notify the store team.</p>
               </div>
             )}
             {conversation.status === 'WAITING_HUMAN' && (
@@ -262,6 +304,25 @@ export default function CustomerSupportPanel({ store, token, orders = [], onBack
             </form>
           </section>
           <aside className="panel h-fit p-5">
+            {conversation.status === 'AI_HANDLED' && (
+              <div className="mb-5 rounded-xl border border-amber-900/50 bg-amber-950/15 p-4">
+                <p className="text-sm font-bold text-amber-100">Talk to a person</p>
+                <p className="mt-1 text-xs leading-5 text-neutral-400">
+                  {humanIntentDetected || assessment?.human_option
+                    ? 'You can ask the store team to take over this conversation.'
+                    : 'A store team member can help when you need assistance beyond the bot.'}
+                </p>
+                <button type="button" onClick={requestHuman} disabled={busy} className="btn-secondary mt-3 w-full border-amber-800 text-amber-100 hover:bg-amber-950/40">
+                  {busy ? 'Sending request…' : 'Request a person →'}
+                </button>
+              </div>
+            )}
+            {['WAITING_HUMAN', 'IN_PROGRESS'].includes(conversation.status) && (
+              <div className="mb-5 rounded-xl border border-emerald-900/50 bg-emerald-950/20 p-4">
+                <p className="text-sm font-semibold text-emerald-200">Human support requested</p>
+                <p className="mt-1 text-xs leading-5 text-neutral-400">The store team has been notified and can reply in this conversation.</p>
+              </div>
+            )}
             <h3 className="font-bold">Assessment</h3>
             <p className="mt-1 text-xs text-neutral-500">A human alert is never created unless the issue qualifies and you accept the handoff.</p>
             <div className="mt-4 rounded-xl bg-neutral-950 p-3">
