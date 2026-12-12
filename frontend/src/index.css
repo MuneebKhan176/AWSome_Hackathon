@@ -419,3 +419,67 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion:reduce) {
   .customer-stepper,.customer-stepper-button { transition:none !important; }
 }
+
+
+/* Product catalog: image-led responsive listing with a dedicated image viewer. */
+.product-catalog-grid{display:grid;grid-template-columns:repeat(1,minmax(0,1fr));gap:18px;padding:18px}
+.product-catalog-card{min-width:0;overflow:hidden;border:1px solid #292929;border-radius:18px;background:#101010;box-shadow:0 12px 28px rgba(0,0,0,.16);transition:transform 180ms ease,border-color 180ms ease,box-shadow 180ms ease}
+.product-catalog-card:hover{transform:translateY(-3px);border-color:#494039;box-shadow:0 18px 36px rgba(0,0,0,.25)}
+.product-catalog-image-wrap{position:relative;overflow:hidden;aspect-ratio:16/10;background:#080808}
+.product-catalog-image-button{position:relative;display:block;width:100%;height:100%;overflow:hidden;text-align:left}
+.product-catalog-image{display:block;width:100%;height:100%;object-fit:cover;transition:transform 320ms cubic-bezier(.2,.7,.2,1),filter 220ms ease}
+.product-catalog-image-button:hover .product-catalog-image{transform:scale(1.045);filter:brightness(.78)}
+.product-image-open-hint{position:absolute;right:13px;bottom:13px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(0,0,0,.72);padding:7px 11px;color:#fff;font-size:11px;font-weight:700;opacity:0;transform:translateY(5px);transition:opacity 180ms ease,transform 180ms ease}
+.product-catalog-image-button:hover .product-image-open-hint,.product-catalog-image-button:focus-visible .product-image-open-hint{opacity:1;transform:translateY(0)}
+.product-catalog-image-placeholder{display:flex;width:100%;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#666}
+.product-catalog-image-placeholder span{display:grid;width:48px;height:48px;place-items:center;border:1px solid #303030;border-radius:15px;background:#111;font-size:23px}
+.product-catalog-image-placeholder small{font-size:11px}
+.product-status-pill{position:absolute;top:12px;left:12px;border:1px solid #414141;border-radius:999px;background:rgba(5,5,5,.82);padding:5px 9px;font-size:10px;font-weight:800;backdrop-filter:blur(8px)}
+.product-status-pill.is-active{border-color:rgba(16,185,129,.3);color:#6ee7b7}
+.product-status-pill.is-inactive{color:#a3a3a3}
+.product-catalog-content{padding:17px}
+.product-catalog-name{overflow:hidden;color:#fff;font-size:16px;font-weight:800;line-height:1.35;text-overflow:ellipsis}
+.product-catalog-price{flex-shrink:0;color:#ffb13b;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
+.product-catalog-description{display:-webkit-box;overflow:hidden;margin-top:10px;color:#929292;font-size:12px;line-height:1.55;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.product-catalog-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:17px;border-top:1px solid #282828;padding-top:14px}
+.product-catalog-meta div{display:flex;min-width:0;flex-direction:column;gap:5px}
+.product-catalog-meta span{color:#777;font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+.product-catalog-meta strong{overflow:hidden;color:#e5e5e5;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.product-stock-note{min-height:17px;margin-top:9px;font-size:11px}
+.product-catalog-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px;border-top:1px solid #282828;padding-top:13px}
+.product-edit-button,.product-secondary-action{min-height:37px;border:1px solid #343434;border-radius:10px;padding:8px 11px;font-size:11px;font-weight:700;transition:background 150ms ease,border-color 150ms ease,transform 150ms ease}
+.product-edit-button{flex:1 1 110px;border-color:rgba(255,153,0,.38);background:#24190b;color:#ffb13b}
+.product-edit-button:hover{border-color:#ff9900;background:#30200b}
+.product-secondary-action{background:#151515;color:#bdbdbd}
+.product-secondary-action:hover{border-color:#666;background:#202020;color:#fff}
+.product-edit-button:active,.product-secondary-action:active{transform:scale(.97)}
+.product-image-lightbox{position:fixed;z-index:100;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.88);padding:14px;backdrop-filter:blur(12px);animation:product-lightbox-in 160ms ease both}
+.product-image-lightbox-panel{display:flex;width:min(100%,1000px);max-height:94vh;flex-direction:column;overflow:hidden;border:1px solid #333;border-radius:18px;background:#101010;box-shadow:0 24px 80px rgba(0,0,0,.55)}
+.product-lightbox-close{display:grid;width:36px;height:36px;flex:0 0 36px;place-items:center;border:1px solid #383838;border-radius:10px;color:#ddd;font-size:23px;line-height:1}
+.product-lightbox-close:hover{border-color:#777;background:#222;color:#fff}
+@keyframes product-lightbox-in{from{opacity:0}to{opacity:1}}
+@media(min-width:640px){.product-catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:22px}.product-catalog-content{padding:19px}}
+@media(min-width:1100px){.product-catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:420px){.product-catalog-grid{gap:12px;padding:12px}.product-catalog-content{padding:14px}.product-catalog-price{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.product-catalog-card,.product-catalog-image,.product-image-open-hint,.product-edit-button,.product-secondary-action{transition:none!important}.product-catalog-card:hover{transform:none}.product-image-lightbox{animation:none}}
+
+/* Live chat polish: balanced inbox, clear active state and lightweight message motion. */
+.live-chat-shell{height:min(760px,calc(100vh - 250px));min-height:min(620px,calc(100vh - 190px));border-color:#2d2d2d;box-shadow:0 18px 50px rgba(0,0,0,.2)}
+.live-chat-sidebar{background:linear-gradient(180deg,#101010 0%,#0b0b0b 100%)}
+.live-chat-sidebar-header{background:rgba(16,16,16,.92)}
+.live-chat-search{border-color:#303030;background:#090909}
+.live-chat-thread{background:radial-gradient(ellipse at 50% 0%,rgba(255,153,0,.045),transparent 48%),#0b0b0b}
+.live-chat-thread-header{background:rgba(15,15,15,.94);box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.live-chat-conversation{position:relative;transition:background-color 160ms ease,border-color 160ms ease}
+.live-chat-conversation:focus-visible{outline:2px solid #ffb13b;outline-offset:-3px}
+.live-chat-bubble{border:1px solid rgba(255,255,255,.07);box-shadow:0 5px 18px rgba(0,0,0,.13);animation:chat-message-in 180ms ease both}
+.live-chat-bubble-own{border-color:rgba(255,177,59,.2);background:linear-gradient(145deg,#4b2d08,#332006)}
+.live-chat-composer{background:rgba(13,13,13,.96)}
+.live-chat-composer textarea{min-height:46px;border-radius:13px}
+.live-chat-send{min-width:84px;box-shadow:0 5px 18px rgba(255,153,0,.12)}
+.live-chat-send:disabled{cursor:not-allowed;opacity:.45;box-shadow:none}
+.live-chat-attachment{transition:border-color 160ms ease,background-color 160ms ease,transform 160ms ease}
+.live-chat-attachment:hover{background:#21170b;transform:translateY(-1px)}
+@keyframes chat-message-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:767px){.live-chat-shell{height:calc(100dvh - 270px);min-height:520px}.live-chat-thread-header{padding:12px}.live-chat-composer{padding:11px}}
+@media(prefers-reduced-motion:reduce){.live-chat-bubble{animation:none!important}.live-chat-conversation,.live-chat-attachment{transition:none!important}}
