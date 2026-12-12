@@ -84,11 +84,14 @@ async function createCustomerConversation(app, ctx, input) {
   const initial = input.message.trim();
   if (!initial) throw badRequest('Write a message before starting support');
 
+  // Keep the selected mode in this function's scope because it is also used
+  // after the database transaction when invoking the support agent.
+  const mode = input.mode === 'GENERAL' ? 'GENERAL' : 'POLICY';
+
   const created = await withUser(ctx.userId, async (client) => {
     const target = await resolveCustomerTarget(client, ctx, input);
     await assertBotEnabled(client, target.businessId);
     const subject = String(input.subject || initial).slice(0, 200);
-    const mode = input.mode === 'GENERAL' ? 'GENERAL' : 'POLICY';
     const sql = [
       'INSERT INTO support_conversations',
       '(business_id, customer_user_id, order_id, subject, support_mode, status)',
