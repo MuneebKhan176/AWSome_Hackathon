@@ -175,6 +175,7 @@ export default function Dashboard({ token, signOut }) {
   const [productThumbs, setProductThumbs] = useState({});
   const [uploadingImage, setUploadingImage] = useState(false);
   const [productPreviewUrl, setProductPreviewUrl] = useState('');
+  const [imagePreview, setImagePreview] = useState(null);
 
   const request = useCallback((path, options = {}) => api(path, { ...options, token, businessId: options.businessId === null ? undefined : businessId }), [token, businessId]);
 
@@ -808,66 +809,33 @@ export default function Dashboard({ token, signOut }) {
                       <span className="text-xs text-neutral-500">{rows.length} records</span>
                     </div>
                   </div>
-                  {loading ? <div className="p-12 text-center text-sm text-neutral-500">Loading records…</div> : rows.length === 0 ? <div className="p-12 text-center"><p className="font-semibold">Nothing here yet</p><p className="mt-1 text-sm text-neutral-500">Add your first {config.singular} to get started.</p></div> : (
-                    <div className="table-wrap">
-                      <table className="data-table">
-                        <thead><tr>{displayColumns.map((c) => <th key={c}>{c.replaceAll('_', ' ')}</th>)}<th>Actions</th></tr></thead>
-                        <tbody>
-                          {rows.map((row) => (
-                            <tr key={row.id}>
-                              {displayColumns.map((c) => {
-                                if (page === 'products' && c === 'name') {
-                                  const thumbUrl = row.image_s3_key ? productThumbs[row.image_s3_key] : null;
-                                  return (
-                                    <td key={c}>
-                                      <div className="flex items-center gap-3">
-                                        {thumbUrl ? (
-                                          <img src={thumbUrl} alt={row.name} className="h-9 w-9 shrink-0 rounded-lg border border-neutral-800 object-cover" />
-                                        ) : (
-                                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-neutral-800 bg-neutral-950 text-xs text-neutral-600">▤</span>
-                                        )}
-                                        <span className="font-semibold text-white">{row.name}</span>
-                                      </div>
-                                    </td>
-                                  );
-                                }
-                                if (page === 'products' && c === 'current_stock') {
-                                  const unit = lookups.unitsById?.[row.unit_id];
-                                  if (!row.track_inventory) return <td key={c}><span className="text-xs text-neutral-500">Not tracked</span></td>;
-                                  const qty = Number(row.current_stock || 0);
-                                  const low = qty <= Number(row.low_stock_threshold || 0);
-                                  const out = qty <= 0;
-                                  return (
-                                    <td key={c}>
-                                      <span className={`font-semibold ${out ? 'text-red-400' : low ? 'text-saffron' : 'text-emerald-400'}`}>
-                                        {row.current_stock} {unit?.code || ''}
-                                      </span>
-                                      {out ? <div className="text-[11px] text-red-400">Out of stock</div> : low ? <div className="text-[11px] text-amber-400">Low stock</div> : null}
-                                    </td>
-                                  );
-                                }
-                                return (
-                                  <td key={c}>
-                                    <span className={c === 'is_active' || c === 'status' ? (row[c] === true || row[c] === 'ACTIVE' ? 'text-emerald-400' : 'text-neutral-500') : ''}>
-                                      {nice(row[c])}
-                                    </span>
-                                  </td>
-                                );
-                              })}
-                              <td>
-                                <div className="flex flex-wrap gap-2">
-                                  {canCreateResource && <button type="button" className="text-xs font-semibold text-saffron hover:underline" onClick={() => openEdit(row)}>Edit</button>}
-                                  {page === 'products' && canCreateResource && row.track_inventory && (
-                                    <button type="button" className="text-xs text-emerald-400 hover:underline" onClick={() => openAdjustStock(row)}>Adjust stock</button>
-                                  )}
-                                  {page === 'products' && <button type="button" className="text-xs text-neutral-400 hover:text-white" onClick={() => loadPriceHistory(row)}>Price history</button>}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                  {loading ? <div className="p-12 text-center text-sm text-neutral-500">Loading records…</div> : rows.length === 0 ? <div className="p-12 text-center"><p className="font-semibold">Nothing here yet</p><p className="mt-1 text-sm text-neutral-500">Add your first {config.singular} to get started.</p></div> : page === "products" ? (
+                    <div className="product-catalog-grid">
+                      {rows.map((row) => {
+                        const imageUrl = row.image_s3_key ? productThumbs[row.image_s3_key] : "";
+                        const unit = lookups.unitsById?.[row.unit_id];
+                        const quantity = Number(row.current_stock || 0);
+                        const low = row.track_inventory && quantity <= Number(row.low_stock_threshold || 0);
+                        const out = row.track_inventory && quantity <= 0;
+                        return (
+                          <article key={row.id} className="product-catalog-card">
+                            <div className="product-catalog-image-wrap">
+                              {imageUrl ? <button type="button" className="product-catalog-image-button" onClick={() => setImagePreview({ url: imageUrl, name: row.name })} aria-label={`Open image of ${row.name}`}><img src={imageUrl} alt={row.name} className="product-catalog-image" /><span className="product-image-open-hint">View image ↗</span></button> : <div className="product-catalog-image-placeholder"><span>▤</span><small>No product image</small></div>}
+                              <span className={`product-status-pill ${row.is_active ? "is-active" : "is-inactive"}`}>{row.is_active ? "Active" : "Inactive"}</span>
+                            </div>
+                            <div className="product-catalog-content">
+                              <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="product-catalog-name">{row.name}</h3><p className="mt-1 text-xs text-neutral-500">SKU · {row.sku || "Not assigned"}</p></div><span className="product-catalog-price">{money(row.default_selling_price, business?.default_currency)}</span></div>
+                              {row.description && <p className="product-catalog-description">{row.description}</p>}
+                              <div className="product-catalog-meta"><div><span>Cost price</span><strong>{money(row.default_cost_price, business?.default_currency)}</strong></div><div><span>Stock on hand</span><strong className={out ? "text-red-400" : low ? "text-amber-300" : "text-emerald-400"}>{row.track_inventory ? `${nice(row.current_stock)} ${unit?.code || ""}` : "Not tracked"}</strong></div></div>
+                              {row.track_inventory && <p className={`product-stock-note ${out ? "text-red-400" : low ? "text-amber-300" : "text-neutral-500"}`}>{out ? "Out of stock" : low ? "Low stock · Reorder may be needed" : "Inventory available"}</p>}
+                              <div className="product-catalog-actions">{canCreateResource && <button type="button" className="product-edit-button" onClick={() => openEdit(row)}>✎ Edit details</button>}{canCreateResource && row.track_inventory && <button type="button" className="product-secondary-action" onClick={() => openAdjustStock(row)}>Adjust stock</button>}<button type="button" className="product-secondary-action" onClick={() => loadPriceHistory(row)}>Price history</button></div>
+                            </div>
+                          </article>
+                        );
+                      })}
                     </div>
+                  ) : (
+                    <div className="table-wrap"><table className="data-table"><thead><tr>{displayColumns.map((c) => <th key={c}>{c.replaceAll("_", " ")}</th>)}<th>Actions</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}>{displayColumns.map((c) => <td key={c}><span className={c === "is_active" || c === "status" ? (row[c] === true || row[c] === "ACTIVE" ? "text-emerald-400" : "text-neutral-500") : ""}>{nice(row[c])}</span></td>)}<td>{canCreateResource && <button type="button" className="text-xs font-semibold text-saffron hover:underline" onClick={() => openEdit(row)}>Edit</button>}</td></tr>)}</tbody></table></div>
                   )}
                 </div>
               </section>
@@ -977,6 +945,14 @@ export default function Dashboard({ token, signOut }) {
         </Modal>
       ) : null}
 
+      {imagePreview && (
+        <div className="product-image-lightbox" role="dialog" aria-modal="true" aria-label={`${imagePreview.name} image preview`} onMouseDown={(e) => { if (e.target === e.currentTarget) setImagePreview(null); }}>
+          <div className="product-image-lightbox-panel">
+            <div className="flex items-center justify-between gap-4 border-b border-neutral-800 px-4 py-3 sm:px-5"><div className="min-w-0"><p className="text-xs uppercase tracking-widest text-neutral-500">Product image</p><h2 className="truncate font-semibold text-white">{imagePreview.name}</h2></div><button type="button" className="product-lightbox-close" onClick={() => setImagePreview(null)} aria-label="Close image preview">×</button></div>
+            <div className="grid min-h-0 flex-1 place-items-center bg-black/50 p-3 sm:p-6"><img src={imagePreview.url} alt={imagePreview.name} className="max-h-[75vh] max-w-full rounded-xl object-contain" /></div>
+          </div>
+        </div>
+      )}
       {modal === 'adjust-stock' && detail && (
         <Modal title="Adjust product stock" onClose={() => setModal(null)}>
           <div className="mb-4 rounded-xl border border-neutral-800 bg-neutral-950 p-4 text-sm">
