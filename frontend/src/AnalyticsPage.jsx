@@ -200,7 +200,7 @@ export default function AnalyticsPage({ request, token, business, onDrillDown, o
   const ok = orders?.kpis;
 
   return (
-    <section className="space-y-5 fade-in">
+    <section className="dashboard-page space-y-7 fade-in">
       {/* Header + filters */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -229,7 +229,7 @@ export default function AnalyticsPage({ request, token, business, onDrillDown, o
       {loading && !orders ? <Spinner label="Crunching your numbers…" /> : (
         <>
           {/* KPI strip */}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {canViewFinance ? (
               <>
                 <StatCard hero label="Revenue" icon="◈" value={formatMoney(ek?.revenue?.current ?? 0, currency)} pct={ek?.revenue?.pct_change} spark={spark(earnings?.daily || [], 'revenue')} onClick={() => onDrillDown('orders', { ...drillRange, status: 'COMPLETED' })} />
@@ -258,7 +258,7 @@ export default function AnalyticsPage({ request, token, business, onDrillDown, o
           )}
 
           {/* Trend + order status */}
-          <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
+          <div className="grid gap-5 2xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]">
             <Card
               title="Trend"
               hint="Click a point to open that day's records"
@@ -288,7 +288,7 @@ export default function AnalyticsPage({ request, token, business, onDrillDown, o
 
           {/* Spend by category + wallets */}
           {(canViewFinance || canViewWallets) && (
-            <div className={`grid gap-4 ${canViewFinance && canViewWallets ? 'xl:grid-cols-2' : ''}`}>
+            <div className={`grid gap-5 ${canViewFinance && canViewWallets ? 'xl:grid-cols-2' : ''}`}>
               {canViewFinance && (
                 <Card title="Spend by category" action={<LinkBtn onClick={() => onDrillDown('expenses', { ...drillRange, status: 'RECORDED' })}>Expenses →</LinkBtn>}>
                   <DoughnutChart
