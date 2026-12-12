@@ -427,6 +427,8 @@ export default function Dashboard({ token, signOut }) {
     items: g.items.filter((i) => !(i.id === 'live-chat' && business?.my_role !== 'OWNER')),
   })), [business?.my_role]);
   const activeNavItem = visibleNav.flatMap((g) => g.items).find(isActive);
+  const activeWorkspaceItem = WORKSPACE_MENU_ITEMS.find((item) => item.id === page);
+  const isWorkspacePage = Boolean(activeWorkspaceItem);
   const financeTabs = [
     ...(canManageExpenses ? [{ id: 'expenses', label: 'Expenses' }] : []),
     { id: 'transactions', label: 'All transactions' },
@@ -561,19 +563,54 @@ export default function Dashboard({ token, signOut }) {
             </div>
           </div>
 
-          <nav className="flex-1 space-y-1 overflow-y-auto">
-            {visibleNav.flatMap((g) => g.items).map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                onClick={() => navTo(navTarget(item))}
-                className={`nav-item ${isActive(item) ? 'active' : ''}`}
-              >
-                <span className="w-5 text-center text-base">{item.icon}</span>
-                {item.label}
+          {isWorkspacePage ? (
+            <div className="workspace-sidebar-nav flex min-h-0 flex-1 flex-col">
+              <div className="mb-4 px-2">
+                <p className="text-[10px] font-extrabold uppercase tracking-[.2em] text-saffron">Workspace</p>
+                <p className="mt-1 text-xs leading-5 text-neutral-500">Manage your business setup</p>
+              </div>
+              <button type="button" className="workspace-sidebar-back mb-4" onClick={() => navTo('overview')}>
+                <span aria-hidden="true">←</span><span>Back to overview</span>
               </button>
-            ))}
-          </nav>
+              <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto" aria-label="Workspace modules">
+                {WORKSPACE_MENU_ITEMS.map((item, index) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={page === item.id ? 'page' : undefined}
+                    onClick={() => navTo(item.id)}
+                    className={`workspace-sidebar-item ${page === item.id ? 'workspace-sidebar-item-active' : ''}`}
+                    style={{ '--workspace-item-index': index }}
+                  >
+                    <span className="workspace-sidebar-icon" aria-hidden="true">{item.icon}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-bold">{item.label}</span>
+                      <span className="mt-0.5 block truncate text-[10px] text-neutral-500">{item.desc}</span>
+                    </span>
+                    <span className="workspace-sidebar-arrow" aria-hidden="true">›</span>
+                  </button>
+                ))}
+              </nav>
+              <div className="workspace-sidebar-note mt-4">
+                <span className="workspace-sidebar-note-dot" />
+                <span>Workspace controls</span>
+                <span className="ml-auto text-neutral-600">{business?.my_role || 'Member'}</span>
+              </div>
+            </div>
+          ) : (
+            <nav className="flex-1 space-y-1 overflow-y-auto" aria-label="Main navigation">
+              {visibleNav.flatMap((g) => g.items).map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  onClick={() => navTo(navTarget(item))}
+                  className={`nav-item ${isActive(item) ? 'active' : ''}`}
+                >
+                  <span className="w-5 text-center text-base">{item.icon}</span>{item.label}
+                </button>
+              ))}
+            </nav>
+          )}
 
           <div ref={sidebarProfileRef} className="relative mt-5 border-t border-neutral-900 pt-4">
             <button
@@ -616,14 +653,17 @@ export default function Dashboard({ token, signOut }) {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <select
-                className="max-w-[160px] rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-xs lg:hidden"
-                value={activeNavItem ? activeNavItem.id : ''}
-                onChange={(e) => navTo(navTarget(visibleNav.flatMap((g) => g.items).find((i) => i.id === e.target.value) || { id: e.target.value }))}
-              >
-                {!activeNavItem && <option value="">{TITLES[page] || 'Menu'}</option>}
-                {visibleNav.flatMap((g) => g.items).map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
-              </select>
+              {!isWorkspacePage && (
+                <select
+                  className="max-w-[160px] rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-xs lg:hidden"
+                  value={activeNavItem ? activeNavItem.id : ''}
+                  onChange={(e) => navTo(navTarget(visibleNav.flatMap((g) => g.items).find((i) => i.id === e.target.value) || { id: e.target.value }))}
+                  aria-label="Main navigation"
+                >
+                  {!activeNavItem && <option value="">{TITLES[page] || 'Menu'}</option>}
+                  {visibleNav.flatMap((g) => g.items).map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+                </select>
+              )}
               <button type="button" className="btn-secondary px-3 py-2 text-xs" onClick={refresh}>
                 ↻ <span className="hidden sm:inline">Refresh</span>
               </button>
@@ -656,6 +696,22 @@ export default function Dashboard({ token, signOut }) {
               </div>
             </div>
           </header>
+
+          {isWorkspacePage && (
+            <nav className="workspace-mobile-nav lg:hidden" aria-label="Workspace modules">
+              {WORKSPACE_MENU_ITEMS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={page === item.id ? 'page' : undefined}
+                  onClick={() => navTo(item.id)}
+                  className={`workspace-mobile-item ${page === item.id ? 'workspace-mobile-item-active' : ''}`}
+                >
+                  <span aria-hidden="true">{item.icon}</span><span>{item.label}</span>
+                </button>
+              ))}
+            </nav>
+          )}
 
           <div className="mx-auto max-w-[1500px] p-4 sm:p-7">
             {error && <div role="alert" className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-300"><span>{error}</span><button type="button" onClick={() => setError('')} className="text-red-200">×</button></div>}
