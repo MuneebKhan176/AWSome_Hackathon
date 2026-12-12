@@ -103,6 +103,20 @@ export default function CustomerDashboard({ token, signOut }) {
     finally { setBusy(false); }
   };
 
+  const resetStoreSearch = async () => {
+    setStoreType('ALL');
+    setQuery('');
+    setBusy(true); setError('');
+    try {
+      const result = await api('marketplace/businesses', { token, query: { limit: 24 } });
+      setStores(result.data || []);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const setQuantity = (id, value) => {
     const n = Math.max(0, Math.min(9999, Number(value) || 0));
     setCart((old) => {
@@ -304,7 +318,7 @@ export default function CustomerDashboard({ token, signOut }) {
                       </div>
                       <div className="customer-stat rounded-2xl border border-neutral-800 bg-[#0a0a0a] p-3 sm:p-4">
                         <span className="block text-2xl font-extrabold tabular-nums sm:text-3xl">{dashboard.new_store_count || 0}</span>
-                        <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wider text-neutral-500 sm:text-xs">New stores</span>
+                        <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wider text-neutral-500 sm:text-xs">New · 30d</span>
                       </div>
                     </div>
                   </div>
@@ -364,7 +378,7 @@ export default function CustomerDashboard({ token, signOut }) {
                       <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-neutral-800 bg-[#080808] text-xl text-neutral-500">⌕</span>
                       <p className="mt-4 font-bold text-white">No stores in this view</p>
                       <p className="mt-1 text-sm text-neutral-500">Try a different search or select another business type.</p>
-                      <button type="button" className="mt-4 text-xs font-bold text-saffron hover:underline" onClick={() => { setStoreType('ALL'); setQuery(''); }}>Clear filters</button>
+                      <button type="button" className="mt-4 text-xs font-bold text-saffron hover:underline" onClick={resetStoreSearch}>Clear filters</button>
                     </div>
                   )}
                 </section>
