@@ -304,7 +304,7 @@ export default function BusinessProfilePage({
             <div className="workspace-logo-preview mt-5">
               <div className="workspace-logo-frame">
                 {activeLogoSrc ? (
-                  <img src={activeLogoSrc} alt={\`\${business?.display_name || 'Business'} logo\`} className="h-full w-full object-cover" />
+                  <img src={activeLogoSrc} alt={(business?.display_name || 'Business') + ' logo'} className="h-full w-full object-cover" />
                 ) : (
                   <span>{business?.display_name?.[0]?.toUpperCase() || user?.name?.[0]?.toUpperCase() || 'K'}</span>
                 )}
