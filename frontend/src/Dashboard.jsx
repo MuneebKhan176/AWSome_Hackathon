@@ -10,6 +10,7 @@ import { Seg } from './ui';
 import { WALLET_PROVIDERS, formatLabel, formatMoney } from './txUtils';
 import LiveChat from '../../Live Chat/frontend/LiveChat';
 import OrganizationSupport from './OrganizationSupport';
+import DiscoverPage from './DiscoverPage';
 
 const FINANCE_PAGES = ['expenses', 'transactions'];
 const CATALOG_PAGES = ['products', 'categories', 'units', 'stock-locations', 'suppliers'];
@@ -23,6 +24,7 @@ const NAV = [
       { id: 'orders', label: 'Orders', icon: '🧾' },
       { id: 'expenses', label: 'Finance', icon: '₨', match: FINANCE_PAGES },
       { id: 'products', label: 'Catalog', icon: '▤', match: CATALOG_PAGES },
+      { id: 'discover', label: 'Discover', icon: '⌕' },
       { id: 'live-chat', label: 'Messages', icon: '✉' },
       { id: 'customer-support', label: 'Customer Support', icon: '🎧' },
     ],
@@ -424,7 +426,7 @@ export default function Dashboard({ token, signOut }) {
   const navTarget = (item) => (item.id === 'expenses' && !canManageExpenses ? 'transactions' : item.id);
   const visibleNav = useMemo(() => NAV.map((g) => ({
     ...g,
-    items: g.items.filter((i) => !(i.id === 'live-chat' && business?.my_role !== 'OWNER')),
+    items: g.items.filter((i) => !(['live-chat', 'discover'].includes(i.id) && business?.my_role !== 'OWNER')),
   })), [business?.my_role]);
   const activeNavItem = visibleNav.flatMap((g) => g.items).find(isActive);
   const activeWorkspaceItem = WORKSPACE_MENU_ITEMS.find((item) => item.id === page);
@@ -717,6 +719,7 @@ export default function Dashboard({ token, signOut }) {
             {error && <div role="alert" className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-300"><span>{error}</span><button type="button" onClick={() => setError('')} className="text-red-200">×</button></div>}
             {notice && <div className="mb-5 flex items-center justify-between rounded-xl border border-emerald-900/60 bg-emerald-950/20 p-3 text-sm text-emerald-300"><span>{notice}</span><button type="button" onClick={() => setNotice('')}>×</button></div>}
 
+            {page === 'discover' && <DiscoverPage request={request} business={business} onError={setError} onNotice={setNotice} onOpenMessages={() => navTo('live-chat')} />}
             {page === 'live-chat' && <LiveChat token={token} businessId={businessId} business={business} user={user} role={business?.my_role} onError={setError} onNotice={setNotice} />}
             {page === 'customer-support' && <OrganizationSupport token={token} businessId={businessId} business={business} role={business?.my_role} request={request} onError={setError} onNotice={setNotice} />}
 

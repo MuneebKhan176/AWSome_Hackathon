@@ -911,6 +911,40 @@ test('API validation and Phase 01-03 route contracts (mocked DB)', async (t) => 
     assert.equal(approved.body.data.payment_approval_status, 'APPROVED');
   });
 
+  await t.test('validates owner-only Discover directory and stock purchase API contracts', async () => {
+    currentActorSub = 'sub-owner';
+    currentRole = 'OWNER';
+    currentBranch = null;
+
+    assert.equal((await call(ownerToken, 'GET', '/discover/businesses?unknown=1')).status, 400);
+    assert.equal((await call(ownerToken, 'GET', '/discover/businesses?business_type=INVALID')).status, 400);
+    assert.equal((await call(ownerToken, 'GET', '/discover/businesses/not-a-uuid/products')).status, 400);
+
+    const directory = await call(ownerToken, 'GET', '/discover/businesses');
+    assert.equal(directory.status, 200);
+    assert.deepEqual(directory.body.data, []);
+
+    const invalidOrder = await call(ownerToken, 'POST', '/discover/purchases', {
+      seller_business_id: randomUUID(),
+      items: [{ product_id: prodId, quantity: '0' }],
+      payment_method: 'CASH',
+      payment_status: 'UNPAID',
+    }, { 'Idempotency-Key': 'discover-invalid-quantity' });
+    assert.equal(invalidOrder.status, 400);
+
+    const missingKey = await call(ownerToken, 'POST', '/discover/purchases', {
+      seller_business_id: randomUUID(),
+      items: [{ product_id: prodId, quantity: '1' }],
+      payment_method: 'CASH',
+      payment_status: 'UNPAID',
+    });
+    assert.equal(missingKey.status, 400);
+
+    currentRole = 'MANAGER';
+    assert.equal((await call(ownerToken, 'GET', '/discover/businesses')).status, 403);
+    currentRole = 'OWNER';
+  });
+
   await t.test('validates BUSINESS_LOGO S3 upload (PNG/JPEG only) and logo_s3_key in business_settings', async () => {
     currentActorSub = 'sub-owner';
     currentRole = 'OWNER';

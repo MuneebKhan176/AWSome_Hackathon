@@ -24,7 +24,8 @@ Copy `backend/.env.example` to `backend/.env`, fill in the master credentials an
 - Migration `013_live_chat.sql`: adds `live_chat_conversations` and `live_chat_messages` (16 SQL tables total). The module lives in `Live Chat/`; media bytes remain in private S3 and only object keys/metadata are stored in PostgreSQL.
 - Migration `014_support_center.sql`: adds global support FAQs, the platform RAG corpus, customer support conversations/messages and creates the no-login reader role (22 SQL tables including the existing auth users table).
 - Migration `015_business_policy_bot.sql`: adds per-organization policy settings and tenant-scoped policy chunks (24 SQL tables including the existing auth users table). Original PDFs are in private S3; extracted text/chunks are in PostgreSQL. The support-agent role can read only selected-tenant chunks through RLS.
-- Do not add `order_items`, `expenses`, `payments`, `inventory_movements`, `outbox_events`, `file_assets`, or `idempotency_records` tables.
+- Migration `016_b2b_discover.sql`: adds linked transaction metadata for owner-to-owner business purchases (no new tables). Purchases are recorded as `EXPENSE` / `SUPPLIES` for the buyer and `SALE` for the seller, with inventory changes and both transaction records committed atomically.
+- Do not add `order_items`, `expenses`, `payments`, `inventory_movements`, `outbox_events`, `file_assets`, or `idempotency_records` tables. B2B stock procurement continues to use the existing `business_transactions` table.
 
 ## RDS networking and TLS
 
